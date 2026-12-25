@@ -1470,30 +1470,71 @@ function closeModal() {
   elModalRoot.innerHTML = '';
 }
 
-function formatTotalPreviewText(rawVal, exercise) {
-  const { multiplier, barWeight } = getExerciseWeightMeta(exercise);
-  if (multiplier <= 1) return '';
-  const w = parseNumber(rawVal);
-  if (w === null) return '';
-  const total = computeTotalWeight(w, multiplier, barWeight);
-  if (total === null) return '';
-  if (barWeight > 0) {
-    return `Łącznie: ${formatWeight(total)} kg (gryf ${formatWeight(barWeight)} + ${multiplier} × ${formatWeight(w)} kg)`;
+function getQuickWeightLabel(weightMode, barWeight) {
+  if (weightMode === 'barbell') {
+    return `Talerze na stronę (kg) · gryf ${formatWeight(barWeight)} kg`;
   }
-  return `Łącznie: ${formatWeight(total)} kg (${multiplier} × ${formatWeight(w)} kg)`;
+  if (weightMode === 'pair') {
+    return 'Ciężar na stronę / hantlę (kg)';
+  }
+  return 'Ciężar (kg)';
 }
 
-function updateQuickWeightPreview(exercise) {
+function formatTotalPreviewText(rawVal, weightMode, barWeight) {
+  if (weightMode !== 'pair' && weightMode !== 'barbell') return '';
+  const w = parseNumber(rawVal);
+  if (w === null) return '';
+  const multiplier = 2;
+  const bar = weightMode === 'barbell' ? Math.max(0, round2(barWeight || 0)) : 0;
+  const total = computeTotalWeight(w, multiplier, bar);
+  if (total === null) return '';
+  if (bar > 0) {
+    return `Łącznie: ${formatWeight(total)} kg (gryf ${formatWeight(bar)} + 2 × ${formatWeight(w)} kg)`;
+  }
+  return `Łącznie: ${formatWeight(total)} kg (2 × ${formatWeight(w)} kg)`;
+}
+
+function syncQuickWeightModalUI() {
+  const modeInput = document.getElementById('qw-mode');
+  const barRow = document.getElementById('qw-bar-row');
+  const barInput = document.getElementById('qw-barweight');
+  const weightLabel = document.getElementById('qw-weight-label');
+  const weightInput = document.getElementById('qw-weight');
   const preview = document.getElementById('qw-total-preview');
-  const input = document.getElementById('qw-weight');
-  if (!preview || !input || !exercise) return;
-  const text = formatTotalPreviewText(input.value, exercise);
-  if (text) {
-    preview.textContent = text;
-    preview.classList.remove('hidden');
-  } else {
-    preview.textContent = '';
-    preview.classList.add('hidden');
+  if (!modeInput || !weightInput) return;
+
+  const mode = ['total', 'pair', 'barbell'].includes(modeInput.value) ? modeInput.value : 'total';
+  const barWeight = mode === 'barbell' ? Math.max(0, parseNumber(barInput?.value) ?? 0) : 0;
+
+  document.querySelectorAll('[data-action="qw-set-mode"]').forEach((btn) => {
+    const active = btn.dataset.mode === mode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+
+  if (barRow) barRow.classList.toggle('hidden', mode !== 'barbell');
+
+  if (barInput) {
+    const currentBar = parseNumber(barInput.value);
+    document.querySelectorAll('[data-action="qw-set-bar"]').forEach((btn) => {
+      const preset = Number(btn.dataset.bar);
+      btn.classList.toggle('active', currentBar !== null && Math.abs(currentBar - preset) < 0.001);
+    });
+  }
+
+  if (weightLabel) {
+    weightLabel.textContent = getQuickWeightLabel(mode, barWeight);
+  }
+
+  if (preview) {
+    const text = formatTotalPreviewText(weightInput.value, mode, barWeight);
+    if (text) {
+      preview.textContent = text;
+      preview.classList.remove('hidden');
+    } else {
+      preview.textContent = '';
+      preview.classList.add('hidden');
+    }
   }
 }
 
@@ -1501,7 +1542,8 @@ function openQuickWeightModal(workoutId, exerciseId) {
   const workout = getWorkout(workoutId);
   const ex = workout.exercises.find((e) => e.id === exerciseId);
   if (!ex) return;
-  const { weightMode, multiplier, barWeight } = getExerciseWeightMeta(ex);
+  const { weightMode, barWeight } = getExerciseWeightMeta(ex);
+  const initialBarWeight = weightMode === 'barbell' ? barWeight : 20;
   const lastLog = getLastExerciseLog(state.history, ex.id);
   const lastSetWithW = lastLog?.sets?.find((s) => getSetNumericWeight(s) !== null);
   const lastWeight = lastSetWithW ? formatWeight(getSetNumericWeight(lastSetWithW)) : '';
@@ -1520,13 +1562,9 @@ function openQuickWeightModal(workoutId, exerciseId) {
       : `${ex.setsLabel} serie`
     : ex.repRange || '';
 
-  const weightLabel =
-    weightMode === 'barbell'
-      ? `Talerze na stronę (kg) · gryf ${formatWeight(barWeight)} kg`
-      : weightMode === 'pair'
-      ? 'Ciężar na stronę / hantlę (kg)'
-      : 'Ciężar (kg)';
-  const initialPreview = formatTotalPreviewText(lastWeight, ex);
+  const weightLabel = getQuickWeightLabel(weightMode, barWeight);
+  const initialPreview = formatTotalPreviewText(lastWeight, weightMode, barWeight);
+  const barPresets = [20, 15, 10, 0];
 
   openModal(`
     <div class="modal-sheet">
@@ -1538,8 +1576,43 @@ function openQuickWeightModal(workoutId, exerciseId) {
         <button type="button" class="icon-btn" data-action="close-modal" aria-label="Zamknij">${ICONS.close}</button>
       </div>
       <form id="quick-weight-form" class="modal-body" data-workout-id="${escapeHtml(workout.id)}" data-exercise-id="${escapeHtml(ex.id)}">
+        <div class="qw-mode-row">
+          <span class="field-label" style="margin:0">Tryb</span>
+          <input type="hidden" id="qw-mode" name="weightMode" value="${escapeHtml(weightMode)}">
+          <div class="seg-control" role="group" aria-label="Tryb zapisu ciężaru">
+            <button type="button" class="seg-btn ${weightMode === 'total' ? 'active' : ''}" data-action="qw-set-mode" data-mode="total" aria-pressed="${weightMode === 'total'}">Łączny</button>
+            <button type="button" class="seg-btn ${weightMode === 'pair' ? 'active' : ''}" data-action="qw-set-mode" data-mode="pair" aria-pressed="${weightMode === 'pair'}">×2</button>
+            <button type="button" class="seg-btn ${weightMode === 'barbell' ? 'active' : ''}" data-action="qw-set-mode" data-mode="barbell" aria-pressed="${weightMode === 'barbell'}">Sztanga</button>
+          </div>
+        </div>
+
+        <div id="qw-bar-row" class="qw-bar-row ${weightMode === 'barbell' ? '' : 'hidden'}">
+          <label class="field-label" for="qw-barweight" style="margin-bottom:6px">Masa gryfu (kg)</label>
+          <div class="qw-bar-controls">
+            <div class="qw-bar-presets">
+              ${barPresets
+                .map(
+                  (kg) =>
+                    `<button type="button" class="qw-bar-chip ${Math.abs(initialBarWeight - kg) < 0.001 ? 'active' : ''}" data-action="qw-set-bar" data-bar="${kg}">${kg} kg</button>`
+                )
+                .join('')}
+            </div>
+            <input
+              id="qw-barweight"
+              name="barWeight"
+              type="text"
+              inputmode="decimal"
+              class="field-input qw-bar-input mono"
+              value="${escapeHtml(formatWeight(initialBarWeight))}"
+              placeholder="kg"
+              aria-label="Własna masa gryfu w kg"
+              autocomplete="off"
+            >
+          </div>
+        </div>
+
         <div>
-          <label class="field-label" for="qw-weight">${escapeHtml(weightLabel)}</label>
+          <label class="field-label" id="qw-weight-label" for="qw-weight">${escapeHtml(weightLabel)}</label>
           <div class="stepper quick-weight-stepper">
             <button type="button" class="step-btn" data-action="modal-step-weight" data-delta="-1" aria-label="Zmniejsz ciężar">−</button>
             <input
@@ -1554,11 +1627,7 @@ function openQuickWeightModal(workoutId, exerciseId) {
             >
             <button type="button" class="step-btn" data-action="modal-step-weight" data-delta="1" aria-label="Zwiększ ciężar">+</button>
           </div>
-          ${
-            multiplier > 1
-              ? `<div id="qw-total-preview" class="qw-total-preview ${initialPreview ? '' : 'hidden'}">${escapeHtml(initialPreview)}</div>`
-              : ''
-          }
+          <div id="qw-total-preview" class="qw-total-preview ${initialPreview ? '' : 'hidden'}">${escapeHtml(initialPreview)}</div>
         </div>
         <div>
           <label class="field-label" for="qw-reps">Powtórzenia / wynik (opcjonalnie)</label>
@@ -1758,19 +1827,18 @@ function openExerciseModal(workoutId, existingExercise = null) {
           <span>Śledź ciężar (kg)</span>
         </label>
 
-        <div class="form-grid-2">
-          <div>
-            <label class="field-label" for="ex-f-weightmode">Sposób zapisu ciężaru</label>
-            <select id="ex-f-weightmode" name="weightMode" class="field-select">
-              <option value="total" ${(!ex.weightMode || ex.weightMode === 'total') ? 'selected' : ''}>Łączny (wyciąg / kettle / 1 szt.)</option>
-              <option value="pair" ${ex.weightMode === 'pair' ? 'selected' : ''}>Na stronę × 2 (hantle / maszyna)</option>
-              <option value="barbell" ${ex.weightMode === 'barbell' ? 'selected' : ''}>Sztanga (talerze × 2 + gryf)</option>
-            </select>
-          </div>
-          <div id="ex-f-barweight-wrap" class="${ex.weightMode === 'barbell' ? '' : 'hidden'}">
-            <label class="field-label" for="ex-f-barweight">Masa gryfu (kg)</label>
-            <input id="ex-f-barweight" name="barWeight" type="number" min="0" max="60" step="0.5" class="field-input" value="${escapeHtml(ex.weightMode === 'barbell' ? (ex.barWeight ?? 20) : 20)}">
-          </div>
+        <div>
+          <label class="field-label" for="ex-f-weightmode">Sposób zapisu ciężaru</label>
+          <select id="ex-f-weightmode" name="weightMode" class="field-select">
+            <option value="total" ${(!ex.weightMode || ex.weightMode === 'total') ? 'selected' : ''}>Łączny (wyciąg / kettle / 1 szt.)</option>
+            <option value="pair" ${ex.weightMode === 'pair' ? 'selected' : ''}>Na stronę × 2 (hantle / maszyna)</option>
+            <option value="barbell" ${ex.weightMode === 'barbell' ? 'selected' : ''}>Sztanga (talerze × 2 + gryf)</option>
+          </select>
+        </div>
+
+        <div id="ex-f-barweight-wrap" class="${ex.weightMode === 'barbell' ? '' : 'hidden'}">
+          <label class="field-label" for="ex-f-barweight">Masa gryfu (kg)</label>
+          <input id="ex-f-barweight" name="barWeight" type="number" min="0" max="60" step="0.5" class="field-input" value="${escapeHtml(ex.weightMode === 'barbell' ? (ex.barWeight ?? 20) : 20)}">
         </div>
       </form>
       <div class="modal-footer">
@@ -2149,19 +2217,32 @@ function handleAction(action, target) {
       break;
     }
 
+    case 'qw-set-mode': {
+      const modeInput = document.getElementById('qw-mode');
+      if (!modeInput) return;
+      modeInput.value = ['total', 'pair', 'barbell'].includes(target.dataset.mode)
+        ? target.dataset.mode
+        : 'total';
+      syncQuickWeightModalUI();
+      break;
+    }
+
+    case 'qw-set-bar': {
+      const barInput = document.getElementById('qw-barweight');
+      if (!barInput) return;
+      barInput.value = formatWeight(Number(target.dataset.bar) || 0);
+      syncQuickWeightModalUI();
+      break;
+    }
+
     case 'modal-step-weight': {
       const input = document.getElementById('qw-weight');
-      const form = document.getElementById('quick-weight-form');
       if (!input) return;
       const dir = Number(target.dataset.delta);
       const step = Number(state.settings.weightStep) || 2.5;
       const current = parseNumber(input.value) ?? 0;
       input.value = formatWeight(Math.max(0, round2(current + dir * step)));
-      if (form) {
-        const w = getWorkout(form.dataset.workoutId);
-        const ex = w.exercises.find((e) => e.id === form.dataset.exerciseId);
-        updateQuickWeightPreview(ex);
-      }
+      syncQuickWeightModalUI();
       break;
     }
 
@@ -2287,12 +2368,8 @@ elMain.addEventListener('change', (e) => {
 });
 
 elModalRoot.addEventListener('input', (e) => {
-  if (e.target.id === 'qw-weight') {
-    const form = document.getElementById('quick-weight-form');
-    if (!form) return;
-    const w = getWorkout(form.dataset.workoutId);
-    const ex = w.exercises.find((item) => item.id === form.dataset.exerciseId);
-    updateQuickWeightPreview(ex);
+  if (e.target.id === 'qw-weight' || e.target.id === 'qw-barweight') {
+    syncQuickWeightModalUI();
   }
 });
 
@@ -2315,24 +2392,45 @@ document.addEventListener('submit', (e) => {
     const weight = String(fd.get('weight') || '').trim();
     const repsText = String(fd.get('reps') || '').trim();
     const note = String(fd.get('note') || '').trim();
-    if (!weight && !repsText && !note) {
+
+    const nextModeRaw = String(fd.get('weightMode') || 'total');
+    const nextMode = ['total', 'pair', 'barbell'].includes(nextModeRaw) ? nextModeRaw : 'total';
+    const nextBarWeight =
+      nextMode === 'barbell'
+        ? Math.max(0, round2(parseNumber(fd.get('barWeight')) ?? 0))
+        : 0;
+    const modeChanged =
+      (exercise.weightMode || 'total') !== nextMode ||
+      Number(exercise.barWeight || 0) !== nextBarWeight;
+
+    if (!weight && !repsText && !note && !modeChanged) {
       showToast('Wpisz ciężar, wynik lub notatkę', true);
       return;
     }
-    state.history = saveQuickExerciseLog(
-      {
-        workoutId: workout.id,
-        workoutName: workout.name,
-        exercise,
-        weight,
-        repsText,
-        note
-      },
-      state.history
-    );
+
+    exercise.weightMode = nextMode;
+    exercise.barWeight = nextBarWeight;
+    if (weight) exercise.trackWeight = true;
+    savePlan(state.plan);
+
+    if (weight || repsText || note) {
+      state.history = saveQuickExerciseLog(
+        {
+          workoutId: workout.id,
+          workoutName: workout.name,
+          exercise,
+          weight,
+          repsText,
+          note
+        },
+        state.history
+      );
+      showToast('Zapisano ciężar');
+    } else {
+      showToast('Zapisano ustawienia gryfu');
+    }
     closeModal();
     render();
-    showToast('Zapisano ciężar');
     return;
   }
 
