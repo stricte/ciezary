@@ -14,7 +14,8 @@ import {
   formatWeight,
   exportAllData,
   importAllData,
-  resetPlanToDefault
+  resetPlanToDefault,
+  clearPlanToEmpty
 } from './storage.js';
 import { RestTimer, formatSeconds } from './timer.js';
 
@@ -1105,10 +1106,11 @@ function renderPlanTab() {
         <button type="button" class="btn btn-secondary btn-sm" data-action="import-backup">Importuj JSON</button>
       </div>
 
-      <button type="button" class="btn btn-danger btn-sm" data-action="reset-default-plan">
-        Przywróć domyślny plan A i B
-      </button>
-      <p class="helper-text" style="margin-top:-6px">Wszystkie dane zapisują się lokalnie w pamięci przeglądarki. Przywrócenie planu nie usuwa historii treningów.</p>
+      <div class="backup-grid">
+        <button type="button" class="btn btn-secondary btn-sm" data-action="reset-default-plan">Przywróć przykładowy</button>
+        <button type="button" class="btn btn-danger btn-sm" data-action="clear-plan-empty">Wyczyść plan</button>
+      </div>
+      <p class="helper-text" style="margin-top:-6px">Import JSON akceptuje zarówno pełną kopię (plan + historia), jak i sam plan (wtedy historia zostaje). Czyszczenie planu nie usuwa historii treningów.</p>
     </div>
   `;
 
@@ -1705,10 +1707,23 @@ function handleAction(action, target) {
     }
 
     case 'reset-default-plan': {
-      if (!window.confirm('Przywrócić domyślny plan A i B (oraz pusty C)? Historia treningów zostanie zachowana.')) return;
+      if (!window.confirm('Przywrócić przykładowy plan A/B/C? Historia treningów zostanie zachowana.')) return;
       state.plan = resetPlanToDefault();
+      state.drafts = {};
+      state.openNotes.clear();
+      for (const w of state.plan.workouts) clearDraft(w.id);
       renderPlanTab();
-      showToast('Przywrócono domyślny plan');
+      showToast('Przywrócono przykładowy plan');
+      break;
+    }
+
+    case 'clear-plan-empty': {
+      if (!window.confirm('Wyczyścić cały plan (puste Treningi A, B i C)? Historia treningów zostanie zachowana.')) return;
+      state.plan = clearPlanToEmpty();
+      state.drafts = {};
+      state.openNotes.clear();
+      renderPlanTab();
+      showToast('Wyczyszczono plan do pustych A/B/C');
       break;
     }
   }
@@ -1850,14 +1865,24 @@ elImportInput.addEventListener('change', () => {
   const reader = new FileReader();
   reader.onload = () => {
     try {
-      const imported = importAllData(String(reader.result || ''));
+      const imported = importAllData(String(reader.result || ''), {
+        history: state.history,
+        settings: state.settings
+      });
       state.plan = imported.plan;
       state.history = imported.history;
       state.settings = imported.settings;
+      state.drafts = {};
+      state.openNotes.clear();
+      for (const w of state.plan.workouts) clearDraft(w.id);
       restTimer.setSoundEnabled(state.settings.soundEnabled);
       applyTheme();
       render();
-      showToast('Zaimportowano kopię zapasową!');
+      showToast(
+        imported.mode === 'plan-only'
+          ? 'Zaimportowano plan (historia zachowana)!'
+          : 'Zaimportowano pełną kopię zapasową!'
+      );
     } catch (err) {
       showToast(err.message || 'Błąd importu pliku', true);
     }

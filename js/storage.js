@@ -1,4 +1,4 @@
-import { cloneDefaultPlan } from './default-plan.js';
+import { cloneDefaultPlan, createEmptyPlan } from './default-plan.js';
 
 const KEYS = {
   plan: 'ciezary_v1_plan',
@@ -198,7 +198,7 @@ export function exportAllData({ plan, history, settings }) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function importAllData(jsonString) {
+export function importAllData(jsonString, fallback = {}) {
   let data;
   try {
     data = JSON.parse(jsonString);
@@ -206,33 +206,54 @@ export function importAllData(jsonString) {
     throw new Error('Plik nie jest poprawnym formatem JSON.');
   }
   if (!data || typeof data !== 'object') {
-    throw new Error('Nieprawidłowa struktura pliku kopii zapasowej.');
-  }
-  if (!isValidPlan(data.plan)) {
-    throw new Error('Brak poprawnego planu treningowego w pliku kopii.');
-  }
-  if (!Array.isArray(data.history)) {
-    throw new Error('Brak poprawnej historii treningów w pliku kopii.');
+    throw new Error('Nieprawidłowa struktura pliku JSON.');
   }
 
-  const nextSettings = {
-    ...DEFAULT_SETTINGS,
-    ...(data.settings && typeof data.settings === 'object' ? data.settings : {})
-  };
+  // Allow full backup ({ plan, history, settings }), wrapped plan ({ plan }), or bare plan ({ workouts })
+  const candidatePlan = isValidPlan(data.plan) ? data.plan : isValidPlan(data) ? data : null;
+  if (!candidatePlan) {
+    throw new Error('Brak poprawnego planu treningowego w pliku JSON.');
+  }
 
-  savePlan(data.plan);
-  saveHistory(data.history);
-  saveSettings(nextSettings);
+  const hasHistory = Array.isArray(data.history);
+  if (hasHistory) {
+    const nextSettings = {
+      ...DEFAULT_SETTINGS,
+      ...(data.settings && typeof data.settings === 'object' ? data.settings : {})
+    };
+    savePlan(candidatePlan);
+    saveHistory(data.history);
+    saveSettings(nextSettings);
+    return {
+      plan: candidatePlan,
+      history: data.history,
+      settings: nextSettings,
+      mode: 'full'
+    };
+  }
 
+  // Plan-only import: preserve existing history and settings
+  savePlan(candidatePlan);
   return {
-    plan: data.plan,
-    history: data.history,
-    settings: nextSettings
+    plan: candidatePlan,
+    history: Array.isArray(fallback.history) ? fallback.history : safeRead(KEYS.history, []),
+    settings:
+      fallback.settings && typeof fallback.settings === 'object'
+        ? fallback.settings
+        : { ...DEFAULT_SETTINGS, ...(safeRead(KEYS.settings, {}) || {}) },
+    mode: 'plan-only'
   };
 }
 
 export function resetPlanToDefault() {
   const plan = cloneDefaultPlan();
   savePlan(plan);
+  return plan;
+}
+
+export function clearPlanToEmpty() {
+  const plan = createEmptyPlan();
+  savePlan(plan);
+  safeWrite(KEYS.drafts, {});
   return plan;
 }

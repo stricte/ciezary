@@ -6,14 +6,56 @@ Lekka, mobilna ściąga na siłownię działająca **w 100% lokalnie i offline**
 
 ## Funkcje
 
-- **Plan A / B / C** — podział na sekcje (*Mobilność*, *Prep / Pobudzenie*, *Ćwiczenie główne*, *Asystujące*, *Akcesoryjne*, *Dodatki*) z oznaczeniami zapasu powtórzeń (RIR) oraz uwagami technicznymi.
-- **Grupowanie ćwiczeń** — wizualne łączenie obwodów (`1A/1B/1C`) oraz superserii (`6A/6B`, `7A/7B`) wraz z przerwami między ćwiczeniami i po całej serii.
+- **Plan A / B / C** — startowo zawiera przykładowy, ogólny plan FBW jako szablon (możesz go jednym kliknięciem wyczyścić, edytować albo zaimportować własny plik JSON).
+- **Podział na sekcje i grupy** — sekcje (*Mobilność*, *Prep / Pobudzenie*, *Ćwiczenie główne*, *Asystujące*, *Akcesoryjne*, *Dodatki*), oznaczenia zapasu powtórzeń (RIR), obwody (`1A/1B`) oraz superserie (`5A/5B`) wraz z przerwami.
 - **Ściąga z ostatniego treningu** — przy każdym ćwiczeniu widać ostatnio zapisane ciężary i powtórzenia oraz przycisk **„Przepisz”**.
 - **Wygodne wpisywanie na telefonie** — duże przyciski `−` / `+` do zmiany ciężaru (obsługa polskiego przecinka, np. `42,5`) i powtórzeń, skok ciężaru konfigurowany w ustawieniach (`1,25` / `2,5` / `5` kg).
 - **Minutnik przerw** — oparty na znaczniku czasu (nie gubi sekund po zablokowaniu ekranu), uruchamia się ręcznie po kliknięciu przerwy lub automatycznie po odhaczeniu serii (`✓`), z sygnałem dźwiękowym i wibracją.
 - **Historia i postęp** — lista ukończonych treningów oraz podgląd najlepszego ciężaru i najlepszej serii dla każdego ćwiczenia.
-- **Edycja planu** — w zakładce **Plan** możesz uzupełnić **Trening C**, dodawać/edytować/usuwać ćwiczenia, zmieniać ich kolejność oraz wklejać linki do filmików z techniką.
-- **Kopia zapasowa (JSON)** — eksport i import wszystkich danych z poziomu zakładki **Plan → Ustawienia**.
+- **Edycja i czyszczenie planu** — w zakładce **Plan** możesz dodawać/edytować/usuwać ćwiczenia, zmieniać ich kolejność, wklejać linki do filmików z techniką, wyczyścić plan do pustych A/B/C albo przywrócić przykładowy szablon.
+- **Kopia zapasowa i import własnego planu (JSON)** — w zakładce **Plan → Ustawienia** możesz wyeksportować pełną kopię albo zaimportować zarówno pełną kopię (`plan` + `history` + `settings`), jak i **sam plan** (wtedy obecna historia treningów pozostaje nienaruszona).
+
+## Import własnego planu (JSON)
+
+Przycisk **„Importuj JSON”** akceptuje m.in. sam obiekt planu:
+
+```json
+{
+  "plan": {
+    "version": 1,
+    "warmupNote": "5–7 min rozgrzewki ogólnej",
+    "workouts": [
+      {
+        "id": "A",
+        "name": "Trening A",
+        "exercises": [
+          {
+            "id": "a-1",
+            "code": "1",
+            "name": "Przysiad ze sztangą",
+            "section": "Ćwiczenie główne",
+            "sectionRir": "RIR 2",
+            "groupId": null,
+            "groupType": null,
+            "groupRestAfter": null,
+            "groupRestSeconds": 0,
+            "setsCount": 3,
+            "setsLabel": "3",
+            "repRange": "5–8",
+            "restText": "przerwa 2–3 min",
+            "restSeconds": 150,
+            "notes": "",
+            "videoUrl": "",
+            "trackWeight": true
+          }
+        ]
+      },
+      { "id": "B", "name": "Trening B", "exercises": [] },
+      { "id": "C", "name": "Trening C", "exercises": [] }
+    ]
+  }
+}
+```
 
 ## Instalacja na telefonie (jako aplikacja)
 
@@ -23,5 +65,3 @@ Lekka, mobilna ściąga na siłownię działająca **w 100% lokalnie i offline**
 ## Przechowywanie danych
 
 Wszystkie dane (plan, bieżący szkic treningu, historia i ustawienia) zapisują się wyłącznie w pamięci `localStorage` Twojej przeglądarki na telefonie. Dzięki *Service Workerowi* aplikacja działa również bez zasięgu na siłowni.
-
-Aby przenieść dane na inny telefon lub zabezpieczyć historię, użyj przycisku **„Eksportuj JSON”** w zakładce **Plan**.
