@@ -1,0 +1,238 @@
+import { cloneDefaultPlan } from './default-plan.js';
+
+const KEYS = {
+  plan: 'ciezary_v1_plan',
+  history: 'ciezary_v1_history',
+  drafts: 'ciezary_v1_activeDrafts',
+  settings: 'ciezary_v1_settings'
+};
+
+export const DEFAULT_SETTINGS = {
+  theme: 'dark',
+  weightStep: 2.5,
+  autoStartTimer: true,
+  soundEnabled: true
+};
+
+function safeRead(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+function safeWrite(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch (err) {
+    console.warn('Nie udało się zapisać do localStorage:', err);
+    return false;
+  }
+}
+
+export function loadState() {
+  const plan = safeRead(KEYS.plan, null);
+  const history = safeRead(KEYS.history, []);
+  const drafts = safeRead(KEYS.drafts, {});
+  const savedSettings = safeRead(KEYS.settings, {});
+
+  return {
+    plan: isValidPlan(plan) ? plan : cloneDefaultPlan(),
+    history: Array.isArray(history) ? history : [],
+    drafts: drafts && typeof drafts === 'object' ? drafts : {},
+    settings: { ...DEFAULT_SETTINGS, ...(savedSettings || {}) }
+  };
+}
+
+function isValidPlan(plan) {
+  return (
+    plan &&
+    typeof plan === 'object' &&
+    Array.isArray(plan.workouts) &&
+    plan.workouts.length > 0
+  );
+}
+
+export function savePlan(plan) {
+  return safeWrite(KEYS.plan, plan);
+}
+
+export function saveSettings(settings) {
+  return safeWrite(KEYS.settings, settings);
+}
+
+export function saveHistory(history) {
+  return safeWrite(KEYS.history, history);
+}
+
+export function getDraft(workoutId) {
+  const drafts = safeRead(KEYS.drafts, {});
+  return drafts && typeof drafts === 'object' ? drafts[workoutId] || null : null;
+}
+
+export function saveDraft(workoutId, draft) {
+  const drafts = safeRead(KEYS.drafts, {});
+  const next = drafts && typeof drafts === 'object' ? { ...drafts } : {};
+  next[workoutId] = draft;
+  return safeWrite(KEYS.drafts, next);
+}
+
+export function clearDraft(workoutId) {
+  const drafts = safeRead(KEYS.drafts, {});
+  if (!drafts || typeof drafts !== 'object') return;
+  const next = { ...drafts };
+  delete next[workoutId];
+  safeWrite(KEYS.drafts, next);
+}
+
+export function saveCompletedSession(session, currentHistory) {
+  const history = Array.isArray(currentHistory)
+    ? [...currentHistory]
+    : safeRead(KEYS.history, []);
+  history.unshift(session);
+  saveHistory(history);
+  clearDraft(session.workoutId);
+  return history;
+}
+
+export function deleteSession(sessionId, currentHistory) {
+  const history = Array.isArray(currentHistory)
+    ? currentHistory.filter((s) => s.id !== sessionId)
+    : safeRead(KEYS.history, []).filter((s) => s.id !== sessionId);
+  saveHistory(history);
+  return history;
+}
+
+export function getLastWorkoutDate(history, workoutId) {
+  if (!Array.isArray(history)) return null;
+  const match = history.find((s) => s.workoutId === workoutId);
+  return match ? match.date : null;
+}
+
+export function getLastExerciseLog(history, exerciseId) {
+  if (!Array.isArray(history)) return null;
+  for (const session of history) {
+    if (!Array.isArray(session.exercises)) continue;
+    const entry = session.exercises.find((e) => e.exerciseId === exerciseId);
+    if (!entry || !Array.isArray(entry.sets)) continue;
+    const hasContent = entry.sets.some(
+      (s) =>
+        (s.weight !== '' && s.weight !== null && s.weight !== undefined) ||
+        (s.reps !== '' && s.reps !== null && s.reps !== undefined)
+    );
+    if (hasContent) {
+      return {
+        date: session.date,
+        workoutId: session.workoutId,
+        sets: entry.sets,
+        note: entry.note || ''
+      };
+    }
+  }
+  return null;
+}
+
+export function getExerciseHistory(history, exerciseId) {
+  if (!Array.isArray(history)) return [];
+  const results = [];
+  for (const session of history) {
+    if (!Array.isArray(session.exercises)) continue;
+    const entry = session.exercises.find((e) => e.exerciseId === exerciseId);
+    if (!entry || !Array.isArray(entry.sets)) continue;
+    const nonEmpty = entry.sets.filter(
+      (s) =>
+        (s.weight !== '' && s.weight !== null && s.weight !== undefined) ||
+        (s.reps !== '' && s.reps !== null && s.reps !== undefined)
+    );
+    if (nonEmpty.length === 0) continue;
+    results.push({
+      sessionId: session.id,
+      date: session.date,
+      workoutId: session.workoutId,
+      workoutName: session.workoutName,
+      sets: nonEmpty,
+      note: entry.note || ''
+    });
+  }
+  return results; // newest first
+}
+
+export function parseWeight(val) {
+  if (val === null || val === undefined) return null;
+  const cleaned = String(val).trim().replace(',', '.').replace(/[^0-9.\-]/g, '');
+  if (cleaned === '' || cleaned === '-' || cleaned === '.') return null;
+  const num = Number.parseFloat(cleaned);
+  return Number.isFinite(num) ? num : null;
+}
+
+export function formatWeight(num) {
+  if (num === null || num === undefined || !Number.isFinite(num)) return '';
+  const rounded = Math.round(num * 100) / 100;
+  return String(rounded).replace('.', ',');
+}
+
+export function exportAllData({ plan, history, settings }) {
+  const payload = {
+    app: 'ciezary',
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+    plan,
+    history,
+    settings
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: 'application/json'
+  });
+  const url = URL.createObjectURL(blob);
+  const stamp = new Date().toISOString().slice(0, 10);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `ciezary-kopia-${stamp}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function importAllData(jsonString) {
+  let data;
+  try {
+    data = JSON.parse(jsonString);
+  } catch {
+    throw new Error('Plik nie jest poprawnym formatem JSON.');
+  }
+  if (!data || typeof data !== 'object') {
+    throw new Error('Nieprawidłowa struktura pliku kopii zapasowej.');
+  }
+  if (!isValidPlan(data.plan)) {
+    throw new Error('Brak poprawnego planu treningowego w pliku kopii.');
+  }
+  if (!Array.isArray(data.history)) {
+    throw new Error('Brak poprawnej historii treningów w pliku kopii.');
+  }
+
+  const nextSettings = {
+    ...DEFAULT_SETTINGS,
+    ...(data.settings && typeof data.settings === 'object' ? data.settings : {})
+  };
+
+  savePlan(data.plan);
+  saveHistory(data.history);
+  saveSettings(nextSettings);
+
+  return {
+    plan: data.plan,
+    history: data.history,
+    settings: nextSettings
+  };
+}
+
+export function resetPlanToDefault() {
+  const plan = cloneDefaultPlan();
+  savePlan(plan);
+  return plan;
+}

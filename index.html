@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="pl" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Ciężary — Plan Treningowy</title>
+  <meta name="description" content="Lokalna ściąga treningowa na siłownię (offline PWA): plan A/B/C, superserie, ostatnie ciężary, minutnik przerw i historia treningów.">
+  <meta name="theme-color" content="#111315" id="meta-theme-color">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Ciężary">
+  <meta name="mobile-web-app-capable" content="yes">
+
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="brand">
+        <img src="./icons/icon.svg" alt="" class="brand-mark" width="30" height="30">
+        <h1>Ciężary</h1>
+        <span id="header-progress" class="header-progress hidden" aria-live="polite"></span>
+      </div>
+      <div class="header-actions">
+        <button id="btn-quick-timer" class="icon-btn" type="button" aria-label="Szybki minutnik przerw" title="Minutnik przerw">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="13" r="8"></circle>
+            <path d="M12 9v4l2.5 2.5"></path>
+            <path d="M9 2h6"></path>
+            <path d="M19 5l1.5 1.5"></path>
+          </svg>
+        </button>
+        <button id="btn-theme-toggle" class="icon-btn" type="button" aria-label="Przełącz motyw jasny lub ciemny" title="Przełącz motyw">
+          <svg id="icon-theme-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg id="icon-theme-moon" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="app-main" class="app-main"></main>
+
+    <div id="timer-bar" class="timer-bar hidden" role="status" aria-live="polite">
+      <div class="timer-progress-track">
+        <div id="timer-progress-fill" class="timer-progress-fill" style="width: 100%"></div>
+      </div>
+      <div class="timer-content">
+        <div class="timer-info">
+          <div id="timer-label" class="timer-label">Przerwa</div>
+          <div id="timer-time" class="timer-time">1:30</div>
+        </div>
+        <div class="timer-controls">
+          <button id="timer-minus" class="timer-ctrl-btn" type="button" aria-label="Odejmij 15 sekund">−15</button>
+          <button id="timer-plus" class="timer-ctrl-btn" type="button" aria-label="Dodaj 15 sekund">+15</button>
+          <button id="timer-pause" class="timer-ctrl-btn primary" type="button" aria-label="Pauza lub wznów">
+            <svg id="icon-timer-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+              <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+            </svg>
+            <svg id="icon-timer-play" class="hidden" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <polygon points="6,4 20,12 6,20"></polygon>
+            </svg>
+          </button>
+          <button id="timer-stop" class="timer-ctrl-btn" type="button" aria-label="Zamknij minutnik">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+              <path d="M18 6L6 18M6 6l12 12"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <nav class="bottom-nav" aria-label="Nawigacja główna">
+      <button class="nav-tab active" type="button" data-tab="workout" id="nav-workout">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6.5 6.5h11"></path>
+          <path d="M4 9.5v5M7.5 6v12M16.5 6v12M20 9.5v5M7.5 12h9"></path>
+        </svg>
+        <span>Trening</span>
+      </button>
+      <button class="nav-tab" type="button" data-tab="history" id="nav-history">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+          <path d="M3 3v5h5"></path>
+          <path d="M12 7v5l3.5 2"></path>
+        </svg>
+        <span>Historia</span>
+      </button>
+      <button class="nav-tab" type="button" data-tab="plan" id="nav-plan">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 5h11M9 12h11M9 19h11"></path>
+          <circle cx="4.5" cy="5" r="1.2" fill="currentColor"></circle>
+          <circle cx="4.5" cy="12" r="1.2" fill="currentColor"></circle>
+          <circle cx="4.5" cy="19" r="1.2" fill="currentColor"></circle>
+        </svg>
+        <span>Plan</span>
+      </button>
+    </nav>
+  </div>
+
+  <div id="modal-root" class="modal-backdrop hidden" role="dialog" aria-modal="true"></div>
+  <div id="toast-root" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <input type="file" id="import-file-input" accept=".json,application/json" class="hidden">
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

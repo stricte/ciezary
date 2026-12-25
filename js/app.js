@@ -1,0 +1,1887 @@
+import { STANDARD_SECTIONS } from './default-plan.js';
+import {
+  loadState,
+  savePlan,
+  saveSettings,
+  saveDraft,
+  clearDraft,
+  saveCompletedSession,
+  deleteSession,
+  getLastWorkoutDate,
+  getLastExerciseLog,
+  getExerciseHistory,
+  parseWeight,
+  formatWeight,
+  exportAllData,
+  importAllData,
+  resetPlanToDefault
+} from './storage.js';
+import { RestTimer, formatSeconds } from './timer.js';
+
+// ---------- SVG Icons ----------
+const ICONS = {
+  check: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>`,
+  clock: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15.5 14"></polyline></svg>`,
+  chevron: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>`,
+  plus: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>`,
+  video: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>`,
+  dumbbell: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5h11"></path><path d="M4 9.5v5M7.5 6v12M16.5 6v12M20 9.5v5M7.5 12h9"></path></svg>`,
+  history: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path><path d="M12 7v5l3.5 2"></path></svg>`,
+  up: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><polyline points="18 15 12 9 6 15"></polyline></svg>`,
+  down: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>`,
+  edit: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>`,
+  trash: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>`,
+  close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" width="18" height="18" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"></path></svg>`
+};
+
+// ---------- App State ----------
+const loaded = loadState();
+const state = {
+  tab: 'workout', // 'workout' | 'history' | 'plan'
+  historyTab: 'sessions', // 'sessions' | 'progress'
+  activeWorkoutId: 'A',
+  planWorkoutId: 'A',
+  progressExerciseId: '',
+  expandedSessions: new Set(),
+  openNotes: new Set(),
+  warmupExpanded: false,
+  plan: loaded.plan,
+  history: loaded.history,
+  drafts: loaded.drafts,
+  settings: loaded.settings
+};
+
+// ---------- DOM Refs ----------
+const elMain = document.getElementById('app-main');
+const elHeaderProgress = document.getElementById('header-progress');
+const elModalRoot = document.getElementById('modal-root');
+const elToastRoot = document.getElementById('toast-root');
+const elTimerBar = document.getElementById('timer-bar');
+const elTimerFill = document.getElementById('timer-progress-fill');
+const elTimerLabel = document.getElementById('timer-label');
+const elTimerTime = document.getElementById('timer-time');
+const elTimerPauseIcon = document.getElementById('icon-timer-pause');
+const elTimerPlayIcon = document.getElementById('icon-timer-play');
+const elImportInput = document.getElementById('import-file-input');
+
+let toastTimer = null;
+let elapsedInterval = null;
+
+// ---------- Rest Timer ----------
+const restTimer = new RestTimer(renderTimerBar, {
+  soundEnabled: state.settings.soundEnabled
+});
+
+function renderTimerBar(tState) {
+  if (!tState.active) {
+    elTimerBar.classList.add('hidden');
+    elMain.classList.remove('timer-open');
+    return;
+  }
+  elTimerBar.classList.remove('hidden');
+  elMain.classList.add('timer-open');
+  elTimerBar.classList.toggle('finished', tState.finished);
+
+  elTimerLabel.textContent = tState.finished
+    ? `${tState.label || 'Przerwa'} — KONIEC!`
+    : tState.label || 'Przerwa';
+  elTimerTime.textContent = tState.finished
+    ? '0:00'
+    : formatSeconds(tState.remainingSeconds);
+
+  const pct =
+    tState.totalSeconds > 0
+      ? Math.max(0, Math.min(100, (tState.remainingSeconds / tState.totalSeconds) * 100))
+      : 0;
+  elTimerFill.style.width = `${tState.finished ? 100 : pct}%`;
+
+  elTimerPauseIcon.classList.toggle('hidden', tState.paused || tState.finished);
+  elTimerPlayIcon.classList.toggle('hidden', !tState.paused || tState.finished);
+}
+
+// ---------- Helpers ----------
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function showToast(msg, isError = false) {
+  if (toastTimer) clearTimeout(toastTimer);
+  elToastRoot.textContent = msg;
+  elToastRoot.classList.toggle('error', isError);
+  elToastRoot.classList.remove('hidden');
+  toastTimer = setTimeout(() => {
+    elToastRoot.classList.add('hidden');
+  }, 2600);
+}
+
+function applyTheme() {
+  const theme = state.settings.theme === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', theme);
+  const meta = document.getElementById('meta-theme-color');
+  if (meta) meta.setAttribute('content', theme === 'light' ? '#f4f5f7' : '#111315');
+  document.getElementById('icon-theme-sun').classList.toggle('hidden', theme === 'light');
+  document.getElementById('icon-theme-moon').classList.toggle('hidden', theme !== 'light');
+}
+
+function getWorkout(workoutId) {
+  return state.plan.workouts.find((w) => w.id === workoutId) || state.plan.workouts[0];
+}
+
+function ensureDraft(workoutId) {
+  const workout = getWorkout(workoutId);
+  let draft = state.drafts[workoutId];
+  if (!draft || typeof draft !== 'object') {
+    draft = {
+      startedAt: null,
+      warmupDone: false,
+      note: '',
+      exercises: {}
+    };
+    state.drafts[workoutId] = draft;
+  }
+  if (!draft.exercises || typeof draft.exercises !== 'object') {
+    draft.exercises = {};
+  }
+  for (const ex of workout.exercises) {
+    if (!draft.exercises[ex.id]) {
+      const count = Math.max(1, Number(ex.setsCount) || 1);
+      draft.exercises[ex.id] = {
+        showWeight: Boolean(ex.trackWeight),
+        note: '',
+        sets: Array.from({ length: count }, () => ({
+          weight: '',
+          reps: '',
+          done: false
+        }))
+      };
+    } else if (!Array.isArray(draft.exercises[ex.id].sets) || draft.exercises[ex.id].sets.length === 0) {
+      const count = Math.max(1, Number(ex.setsCount) || 1);
+      draft.exercises[ex.id].sets = Array.from({ length: count }, () => ({
+        weight: '',
+        reps: '',
+        done: false
+      }));
+    }
+  }
+  return draft;
+}
+
+function draftHasProgress(workoutId) {
+  const draft = state.drafts[workoutId];
+  if (!draft) return false;
+  if (draft.warmupDone || (draft.note && draft.note.trim() !== '')) return true;
+  if (!draft.exercises) return false;
+  return Object.values(draft.exercises).some((ex) =>
+    (ex.sets || []).some((s) => s.done || s.weight !== '' || s.reps !== '') || (ex.note && ex.note.trim() !== '')
+  );
+}
+
+function persistDraft(workoutId) {
+  const draft = state.drafts[workoutId];
+  if (draft) {
+    saveDraft(workoutId, draft);
+  }
+}
+
+function markDraftStarted(workoutId) {
+  const draft = ensureDraft(workoutId);
+  if (!draft.startedAt) {
+    draft.startedAt = new Date().toISOString();
+  }
+}
+
+function getWorkoutStats(workoutId) {
+  const workout = getWorkout(workoutId);
+  const draft = ensureDraft(workoutId);
+  let totalSets = 0;
+  let doneSets = 0;
+  for (const ex of workout.exercises) {
+    const exDraft = draft.exercises[ex.id];
+    const sets = exDraft ? exDraft.sets : [];
+    totalSets += sets.length;
+    doneSets += sets.filter((s) => s.done).length;
+  }
+  return { totalSets, doneSets };
+}
+
+function updateLiveProgressUI() {
+  if (state.tab !== 'workout') {
+    elHeaderProgress.classList.add('hidden');
+    return;
+  }
+  const workout = getWorkout(state.activeWorkoutId);
+  if (!workout.exercises.length) {
+    elHeaderProgress.classList.add('hidden');
+    return;
+  }
+  const { totalSets, doneSets } = getWorkoutStats(workout.id);
+  if (doneSets > 0) {
+    elHeaderProgress.textContent = `${doneSets}/${totalSets}`;
+    elHeaderProgress.classList.remove('hidden');
+  } else {
+    elHeaderProgress.classList.add('hidden');
+  }
+
+  const countEl = document.getElementById('finish-sets-count');
+  if (countEl) {
+    countEl.textContent = `${doneSets} / ${totalSets}`;
+  }
+  const elapsedEl = document.getElementById('finish-elapsed');
+  const draft = state.drafts[workout.id];
+  if (elapsedEl) {
+    elapsedEl.textContent = draft?.startedAt ? formatElapsed(draft.startedAt) : '—';
+  }
+}
+
+function formatElapsed(isoStart) {
+  if (!isoStart) return '—';
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(isoStart).getTime()) / 1000));
+  const hrs = Math.floor(diffSec / 3600);
+  const mins = Math.floor((diffSec % 3600) / 60);
+  const secs = diffSec % 60;
+  if (hrs > 0) {
+    return `${hrs}h ${String(mins).padStart(2, '0')}m`;
+  }
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+const PL_MONTHS_SHORT = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
+
+function formatShortDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getDate()} ${PL_MONTHS_SHORT[d.getMonth()]}`;
+}
+
+function formatFullDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const day = d.getDate();
+  const month = PL_MONTHS_SHORT[d.getMonth()];
+  const year = d.getFullYear();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${day} ${month} ${year}, ${hh}:${mm}`;
+}
+
+function formatRelativeDate(iso) {
+  if (!iso) return 'Nowy';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'Nowy';
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfDate = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((startOfToday - startOfDate) / 86400000);
+  if (days === 0) return 'Dzisiaj';
+  if (days === 1) return 'Wczoraj';
+  if (days > 1 && days < 7) return `${days} dni temu`;
+  return formatShortDate(iso);
+}
+
+function getDefaultRepNumber(repRange) {
+  if (!repRange) return null;
+  const match = String(repRange).match(/(\d+)/);
+  return match ? Number.parseInt(match[1], 10) : null;
+}
+
+function formatLastSetSummary(sets, trackWeight) {
+  return sets
+    .map((s) => {
+      const hasW = s.weight !== '' && s.weight !== null && s.weight !== undefined;
+      const hasR = s.reps !== '' && s.reps !== null && s.reps !== undefined;
+      if (hasW && hasR) return `${s.weight}×${s.reps}`;
+      if (hasW) return `${s.weight} kg`;
+      if (hasR) return trackWeight ? `${s.reps} powt.` : `${s.reps}`;
+      return null;
+    })
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function generateId(prefix = 'id') {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+// ---------- Rendering: Main Router ----------
+function render() {
+  document.querySelectorAll('.nav-tab').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.tab === state.tab);
+  });
+
+  if (elapsedInterval) {
+    clearInterval(elapsedInterval);
+    elapsedInterval = null;
+  }
+
+  if (state.tab === 'workout') {
+    renderWorkoutTab();
+    elapsedInterval = setInterval(updateLiveProgressUI, 1000);
+  } else if (state.tab === 'history') {
+    renderHistoryTab();
+  } else if (state.tab === 'plan') {
+    renderPlanTab();
+  }
+  updateLiveProgressUI();
+}
+
+// ---------- Tab 1: Trening ----------
+function groupWorkoutBySections(exercises) {
+  const sections = [];
+  for (const ex of exercises) {
+    const secName = ex.section || 'Ćwiczenia';
+    let sec = sections[sections.length - 1];
+    if (!sec || sec.name !== secName || sec.rir !== (ex.sectionRir || '')) {
+      sec = { name: secName, rir: ex.sectionRir || '', blocks: [] };
+      sections.push(sec);
+    }
+
+    if (ex.groupId) {
+      let block = sec.blocks[sec.blocks.length - 1];
+      if (!block || block.type !== 'group' || block.groupId !== ex.groupId) {
+        block = {
+          type: 'group',
+          groupId: ex.groupId,
+          groupType: ex.groupType || 'superseria',
+          items: []
+        };
+        sec.blocks.push(block);
+      }
+      block.items.push(ex);
+    } else {
+      sec.blocks.push({ type: 'single', item: ex });
+    }
+  }
+  return sections;
+}
+
+function renderWorkoutTab() {
+  const workout = getWorkout(state.activeWorkoutId);
+  const draft = ensureDraft(workout.id);
+
+  const switcherHtml = `
+    <div class="workout-switcher" role="tablist" aria-label="Wybór treningu">
+      ${state.plan.workouts
+        .map((w) => {
+          const isActive = w.id === workout.id;
+          const lastDate = getLastWorkoutDate(state.history, w.id);
+          const hasDraft = draftHasProgress(w.id);
+          const meta = w.exercises.length === 0 ? 'Pusty' : formatRelativeDate(lastDate);
+          return `
+            <button
+              type="button"
+              role="tab"
+              aria-selected="${isActive}"
+              class="workout-pill ${isActive ? 'active' : ''}"
+              data-action="select-workout"
+              data-workout-id="${escapeHtml(w.id)}"
+            >
+              ${hasDraft ? '<span class="draft-dot" title="Niezapisany trening w toku"></span>' : ''}
+              <span class="workout-pill-title">${escapeHtml(w.name)}</span>
+              <span class="workout-pill-meta">${escapeHtml(meta)}</span>
+            </button>
+          `;
+        })
+        .join('')}
+    </div>
+  `;
+
+  if (workout.exercises.length === 0) {
+    elMain.innerHTML = `
+      ${switcherHtml}
+      <div class="empty-state">
+        <div class="empty-icon">${ICONS.dumbbell}</div>
+        <h2>${escapeHtml(workout.name)} jest gotowy do uzupełnienia</h2>
+        <p>Nie masz jeszcze dodanych ćwiczeń w tym treningu. Przejdź do zakładki Plan, aby wpisać ćwiczenia, serie, zakresy powtórzeń i przerwy.</p>
+        <button type="button" class="btn btn-primary" data-action="add-first-exercise" data-workout-id="${escapeHtml(workout.id)}">
+          ${ICONS.plus}
+          Dodaj pierwsze ćwiczenie
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  const warmupHtml = state.plan.warmupNote
+    ? `
+      <div class="warmup-card ${draft.warmupDone ? 'done' : ''} ${state.warmupExpanded ? 'expanded' : ''}" id="warmup-card">
+        <div class="warmup-row">
+          <button
+            type="button"
+            class="warmup-check"
+            data-action="toggle-warmup-done"
+            aria-label="Oznacz rozgrzewkę jako wykonaną"
+          >${ICONS.check}</button>
+          <button
+            type="button"
+            class="warmup-toggle"
+            data-action="toggle-warmup-expand"
+            aria-expanded="${state.warmupExpanded}"
+          >
+            <div style="min-width:0">
+              <div class="warmup-title">Rozgrzewka ogólna (5–7 min)</div>
+              ${!state.warmupExpanded ? `<div class="warmup-sub">${escapeHtml(state.plan.warmupNote)}</div>` : ''}
+            </div>
+            <span class="warmup-chevron">${ICONS.chevron}</span>
+          </button>
+        </div>
+        ${state.warmupExpanded ? `<div class="warmup-body">${escapeHtml(state.plan.warmupNote)}</div>` : ''}
+      </div>
+    `
+    : '';
+
+  const sections = groupWorkoutBySections(workout.exercises);
+  const sectionsHtml = sections
+    .map(
+      (sec) => `
+      <section class="workout-section">
+        <div class="section-header">
+          <h2 class="section-title">${escapeHtml(sec.name)}</h2>
+          ${sec.rir ? `<span class="section-rir">${escapeHtml(sec.rir)}</span>` : ''}
+        </div>
+        <div class="section-stack">
+          ${sec.blocks
+            .map((block) =>
+              block.type === 'single'
+                ? `<div class="exercise-card">${renderExerciseInner(block.item, draft, { inGroup: false })}</div>`
+                : renderGroupBlock(block, draft)
+            )
+            .join('')}
+        </div>
+      </section>
+    `
+    )
+    .join('');
+
+  const { totalSets, doneSets } = getWorkoutStats(workout.id);
+  const finishHtml = `
+    <div class="finish-card">
+      <div class="finish-stats">
+        <div>
+          <div class="finish-stat-label">Wykonane serie</div>
+          <div class="finish-stat-value" id="finish-sets-count">${doneSets} / ${totalSets}</div>
+        </div>
+        <div style="text-align:right">
+          <div class="finish-stat-label">Czas treningu</div>
+          <div class="finish-stat-value" id="finish-elapsed">${draft.startedAt ? formatElapsed(draft.startedAt) : '—'}</div>
+        </div>
+      </div>
+      <input
+        type="text"
+        class="session-note-input"
+        id="session-note-input"
+        placeholder="Notatka do całego treningu (opcjonalnie)…"
+        value="${escapeHtml(draft.note || '')}"
+      >
+      <div class="finish-actions">
+        <button type="button" class="btn btn-primary" data-action="finish-workout">
+          ${ICONS.check}
+          Zakończ i zapisz trening
+        </button>
+        ${
+          draftHasProgress(workout.id)
+            ? `<button type="button" class="btn btn-secondary btn-sm" data-action="reset-draft">Resetuj bieżący</button>`
+            : ''
+        }
+      </div>
+    </div>
+  `;
+
+  elMain.innerHTML = `${switcherHtml}${warmupHtml}${sectionsHtml}${finishHtml}`;
+}
+
+function renderGroupBlock(block, draft) {
+  const first = block.items[0];
+  const last = block.items[block.items.length - 1];
+  const typeLabel =
+    block.groupType === 'obwod'
+      ? 'Obwód'
+      : block.items.length > 2
+      ? 'Gigaset'
+      : 'Superseria';
+  const codes = block.items.map((i) => i.code).filter(Boolean).join(' + ');
+  const setsLabel = first.setsLabel || String(first.setsCount || '');
+  const groupRestText = first.groupRestAfter || last.restText || '';
+  const groupRestSeconds = first.groupRestSeconds || last.restSeconds || 0;
+
+  const itemsHtml = block.items
+    .map((ex, idx) => {
+      const isLast = idx === block.items.length - 1;
+      const showConnectorRest = !isLast && ex.restText && ex.restSeconds > 0;
+      return `
+        <div class="group-item">
+          ${renderExerciseInner(ex, draft, { inGroup: true, isLastInGroup: isLast })}
+        </div>
+        ${
+          showConnectorRest
+            ? `
+          <div class="group-connector-rest">
+            <button
+              type="button"
+              class="rest-pill"
+              data-action="start-timer"
+              data-seconds="${ex.restSeconds}"
+              data-label="${escapeHtml(ex.restText)}"
+            >${ICONS.clock} ${escapeHtml(ex.restText)}</button>
+          </div>
+        `
+            : ''
+        }
+      `;
+    })
+    .join('');
+
+  return `
+    <div class="group-card">
+      <div class="group-header">
+        <span class="group-label">${escapeHtml(typeLabel)}${codes ? ` · ${escapeHtml(codes)}` : ''}</span>
+        ${setsLabel ? `<span class="group-sets-tag">${escapeHtml(setsLabel)} serii</span>` : ''}
+      </div>
+      <div class="group-items">${itemsHtml}</div>
+      ${
+        groupRestText
+          ? `
+        <div class="group-footer-rest">
+          <span class="group-footer-text">Po serii:</span>
+          ${
+            groupRestSeconds > 0
+              ? `<button
+                  type="button"
+                  class="rest-pill"
+                  data-action="start-timer"
+                  data-seconds="${groupRestSeconds}"
+                  data-label="${escapeHtml(`${typeLabel} ${codes}`)}"
+                >${ICONS.clock} ${escapeHtml(groupRestText)}</button>`
+              : `<span class="group-footer-text">${escapeHtml(groupRestText)}</span>`
+          }
+        </div>
+      `
+          : ''
+      }
+    </div>
+  `;
+}
+
+function renderExerciseInner(ex, draft, { inGroup = false, isLastInGroup = false } = {}) {
+  const exDraft = draft.exercises[ex.id];
+  const lastLog = getLastExerciseLog(state.history, ex.id);
+  const showWeight = Boolean(exDraft.showWeight);
+  const targetStr = ex.setsLabel
+    ? ex.repRange
+      ? `${ex.setsLabel} × ${ex.repRange}`
+      : `${ex.setsLabel} serie`
+    : ex.repRange || '';
+
+  const noteOpen = state.openNotes.has(ex.id) || (exDraft.note && exDraft.note.trim() !== '');
+  const showHeaderRest = !inGroup && ex.restText && ex.restSeconds > 0;
+  const lastSummary = lastLog ? formatLastSetSummary(lastLog.sets, showWeight || ex.trackWeight) : '';
+
+  const safeVideo =
+    ex.videoUrl && /^https?:\/\//i.test(ex.videoUrl.trim()) ? ex.videoUrl.trim() : '';
+
+  return `
+    <div class="ex-block" data-exercise-id="${escapeHtml(ex.id)}">
+      <div class="ex-head">
+        <div class="ex-title-wrap">
+          ${ex.code ? `<span class="ex-code">${escapeHtml(ex.code)}</span>` : ''}
+          <div class="ex-name-block">
+            <h3 class="ex-name">${escapeHtml(ex.name)}${
+              safeVideo
+                ? `<a class="ex-video-link" href="${escapeHtml(safeVideo)}" target="_blank" rel="noopener noreferrer" title="Filmik z techniką">${ICONS.video}</a>`
+                : ''
+            }</h3>
+            <div class="ex-meta-row">
+              ${targetStr ? `<span class="target-badge">${escapeHtml(targetStr)}</span>` : ''}
+              ${
+                showHeaderRest
+                  ? `<button
+                      type="button"
+                      class="rest-pill"
+                      data-action="start-timer"
+                      data-seconds="${ex.restSeconds}"
+                      data-label="${escapeHtml(ex.name)}"
+                    >${ICONS.clock} ${escapeHtml(ex.restText)}</button>`
+                  : !inGroup && ex.restText
+                  ? `<span class="rest-pill muted">${ICONS.clock} ${escapeHtml(ex.restText)}</span>`
+                  : ''
+              }
+              ${
+                inGroup && !isLastInGroup && ex.restText && !ex.restSeconds
+                  ? `<span class="target-badge">${escapeHtml(ex.restText)}</span>`
+                  : ''
+              }
+            </div>
+          </div>
+        </div>
+      </div>
+
+      ${ex.notes ? `<p class="ex-cue">${escapeHtml(ex.notes)}</p>` : ''}
+
+      ${
+        lastLog && lastSummary
+          ? `
+        <div class="last-strip">
+          <div class="last-strip-text">
+            <span class="last-strip-date">Ostatnio (${escapeHtml(formatShortDate(lastLog.date))}):</span>
+            <span class="last-strip-sets">${escapeHtml(lastSummary)}</span>
+          </div>
+          <button
+            type="button"
+            class="copy-last-btn"
+            data-action="copy-last"
+            data-exercise-id="${escapeHtml(ex.id)}"
+          >Przepisz</button>
+        </div>
+      `
+          : ''
+      }
+
+      <div class="sets-list">
+        <div class="sets-cols-head ${showWeight ? '' : 'no-weight'}">
+          <span>S</span>
+          ${showWeight ? '<span>Ciężar (kg)</span>' : ''}
+          <span>${ex.repRange && ex.repRange.toLowerCase().includes('s') ? 'Czas / powt.' : 'Powt.'}</span>
+          <span>OK</span>
+        </div>
+        ${exDraft.sets
+          .map((set, idx) => {
+            const lastSet = lastLog?.sets?.[idx] || null;
+            const wPlaceholder =
+              lastSet && lastSet.weight !== '' && lastSet.weight !== undefined
+                ? String(lastSet.weight)
+                : 'kg';
+            const rPlaceholder =
+              lastSet && lastSet.reps !== '' && lastSet.reps !== undefined
+                ? String(lastSet.reps)
+                : ex.repRange || '—';
+            return `
+              <div class="set-row ${showWeight ? '' : 'no-weight'} ${set.done ? 'done' : ''}" data-set-row="${escapeHtml(ex.id)}-${idx}">
+                <span class="set-num">${idx + 1}</span>
+                ${
+                  showWeight
+                    ? `
+                  <div class="stepper">
+                    <button
+                      type="button"
+                      class="step-btn"
+                      data-action="step-weight"
+                      data-exercise-id="${escapeHtml(ex.id)}"
+                      data-set-index="${idx}"
+                      data-delta="-1"
+                      aria-label="Zmniejsz ciężar"
+                    >−</button>
+                    <input
+                      type="text"
+                      inputmode="decimal"
+                      class="step-input"
+                      data-field="weight"
+                      data-exercise-id="${escapeHtml(ex.id)}"
+                      data-set-index="${idx}"
+                      value="${escapeHtml(set.weight)}"
+                      placeholder="${escapeHtml(wPlaceholder)}"
+                      aria-label="Ciężar seria ${idx + 1}"
+                    >
+                    <button
+                      type="button"
+                      class="step-btn"
+                      data-action="step-weight"
+                      data-exercise-id="${escapeHtml(ex.id)}"
+                      data-set-index="${idx}"
+                      data-delta="1"
+                      aria-label="Zwiększ ciężar"
+                    >+</button>
+                  </div>
+                `
+                    : ''
+                }
+                <div class="stepper">
+                  <button
+                    type="button"
+                    class="step-btn"
+                    data-action="step-reps"
+                    data-exercise-id="${escapeHtml(ex.id)}"
+                    data-set-index="${idx}"
+                    data-delta="-1"
+                    aria-label="Zmniejsz powtórzenia"
+                  >−</button>
+                  <input
+                    type="text"
+                    inputmode="text"
+                    class="step-input"
+                    data-field="reps"
+                    data-exercise-id="${escapeHtml(ex.id)}"
+                    data-set-index="${idx}"
+                    value="${escapeHtml(set.reps)}"
+                    placeholder="${escapeHtml(rPlaceholder)}"
+                    aria-label="Powtórzenia seria ${idx + 1}"
+                  >
+                  <button
+                    type="button"
+                    class="step-btn"
+                    data-action="step-reps"
+                    data-exercise-id="${escapeHtml(ex.id)}"
+                    data-set-index="${idx}"
+                    data-delta="1"
+                    aria-label="Zwiększ powtórzenia"
+                  >+</button>
+                </div>
+                <button
+                  type="button"
+                  class="done-btn"
+                  data-action="toggle-set-done"
+                  data-exercise-id="${escapeHtml(ex.id)}"
+                  data-set-index="${idx}"
+                  aria-label="Oznacz serię ${idx + 1} jako wykonaną"
+                  aria-pressed="${set.done}"
+                >${ICONS.check}</button>
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+
+      <div class="ex-footer">
+        <div class="ex-footer-left">
+          <button type="button" class="chip-btn" data-action="add-set" data-exercise-id="${escapeHtml(ex.id)}">+ Seria</button>
+          ${
+            exDraft.sets.length > 1
+              ? `<button type="button" class="chip-btn" data-action="remove-set" data-exercise-id="${escapeHtml(ex.id)}">− Seria</button>`
+              : ''
+          }
+        </div>
+        <div class="ex-footer-right">
+          ${
+            !ex.trackWeight
+              ? `<button type="button" class="chip-btn ${showWeight ? 'active' : ''}" data-action="toggle-weight-col" data-exercise-id="${escapeHtml(ex.id)}">${showWeight ? 'Ukryj kg' : '+ ciężar'}</button>`
+              : ''
+          }
+          <button type="button" class="chip-btn ${noteOpen ? 'active' : ''}" data-action="toggle-ex-note" data-exercise-id="${escapeHtml(ex.id)}">Notatka</button>
+        </div>
+      </div>
+
+      ${
+        noteOpen
+          ? `<input
+              type="text"
+              class="ex-note-input"
+              data-field="ex-note"
+              data-exercise-id="${escapeHtml(ex.id)}"
+              value="${escapeHtml(exDraft.note || '')}"
+              placeholder="Twoja notatka do tego ćwiczenia…"
+            >`
+          : ''
+      }
+    </div>
+  `;
+}
+
+// ---------- Tab 2: Historia ----------
+function renderHistoryTab() {
+  const subTabsHtml = `
+    <div class="sub-tabs" role="tablist">
+      <button type="button" class="sub-tab ${state.historyTab === 'sessions' ? 'active' : ''}" data-action="set-history-tab" data-sub="sessions">Treningi (${state.history.length})</button>
+      <button type="button" class="sub-tab ${state.historyTab === 'progress' ? 'active' : ''}" data-action="set-history-tab" data-sub="progress">Postęp</button>
+    </div>
+  `;
+
+  if (state.historyTab === 'progress') {
+    elMain.innerHTML = `${subTabsHtml}${renderProgressView()}`;
+    return;
+  }
+
+  if (state.history.length === 0) {
+    elMain.innerHTML = `
+      ${subTabsHtml}
+      <div class="empty-state">
+        <div class="empty-icon">${ICONS.history}</div>
+        <h2>Brak zapisanych treningów</h2>
+        <p>Gdy skończysz pierwszy trening i klikniesz „Zakończ i zapisz trening”, pojawi się tutaj Twoja historia i ściąga z ciężarów.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const cardsHtml = state.history
+    .map((session) => {
+      const expanded = state.expandedSessions.has(session.id);
+      const exCount = (session.exercises || []).length;
+      const doneSets = (session.exercises || []).reduce(
+        (acc, e) => acc + (e.sets || []).filter((s) => s.done).length,
+        0
+      );
+      const totalSets = (session.exercises || []).reduce(
+        (acc, e) => acc + (e.sets || []).length,
+        0
+      );
+      const durText = session.durationMinutes ? ` · ${session.durationMinutes} min` : '';
+
+      return `
+        <article class="history-card">
+          <button
+            type="button"
+            class="history-head"
+            data-action="toggle-session"
+            data-session-id="${escapeHtml(session.id)}"
+            aria-expanded="${expanded}"
+          >
+            <div style="min-width:0">
+              <div class="history-head-title">
+                <span class="history-badge">${escapeHtml(session.workoutId)}</span>
+                <span>${escapeHtml(session.workoutName)}</span>
+              </div>
+              <div class="history-head-meta">${escapeHtml(formatFullDate(session.date))} · ${doneSets || totalSets} serii · ${exCount} ćw.${escapeHtml(durText)}</div>
+            </div>
+            <span class="warmup-chevron" style="${expanded ? 'transform:rotate(180deg)' : ''}">${ICONS.chevron}</span>
+          </button>
+          ${
+            expanded
+              ? `
+            <div class="history-body">
+              ${session.note ? `<div class="history-session-note">${escapeHtml(session.note)}</div>` : ''}
+              ${(session.exercises || [])
+                .map(
+                  (e) => `
+                <div class="history-ex-row">
+                  <div class="history-ex-name">${e.code ? `${escapeHtml(e.code)} · ` : ''}${escapeHtml(e.name)}</div>
+                  <div class="history-sets-wrap">
+                    ${(e.sets || [])
+                      .map((s) => {
+                        const label =
+                          s.weight && s.reps
+                            ? `${s.weight} kg × ${s.reps}`
+                            : s.weight
+                            ? `${s.weight} kg`
+                            : s.reps
+                            ? `${s.reps}`
+                            : '✓';
+                        return `<span class="set-pill">${escapeHtml(label)}</span>`;
+                      })
+                      .join('')}
+                  </div>
+                  ${e.note ? `<div class="history-ex-note">${escapeHtml(e.note)}</div>` : ''}
+                </div>
+              `
+                )
+                .join('')}
+              <div class="history-actions">
+                <button type="button" class="btn btn-danger btn-sm" data-action="delete-session" data-session-id="${escapeHtml(session.id)}">
+                  ${ICONS.trash} Usuń wpis
+                </button>
+              </div>
+            </div>
+          `
+              : ''
+          }
+        </article>
+      `;
+    })
+    .join('');
+
+  elMain.innerHTML = `${subTabsHtml}<div class="history-list">${cardsHtml}</div>`;
+}
+
+function renderProgressView() {
+  const allExercises = [];
+  for (const w of state.plan.workouts) {
+    for (const ex of w.exercises) {
+      allExercises.push({ ...ex, workoutName: w.name });
+    }
+  }
+  if (allExercises.length === 0) {
+    return `<div class="empty-state"><p>Brak ćwiczeń w planie.</p></div>`;
+  }
+
+  if (!state.progressExerciseId || !allExercises.some((e) => e.id === state.progressExerciseId)) {
+    const withData = allExercises.find((e) => getExerciseHistory(state.history, e.id).length > 0);
+    state.progressExerciseId = withData ? withData.id : allExercises[0].id;
+  }
+
+  const entries = getExerciseHistory(state.history, state.progressExerciseId);
+  let bestWeight = null;
+  let bestVolume = null;
+  let bestVolumeLabel = '';
+
+  for (const entry of entries) {
+    for (const s of entry.sets) {
+      const w = parseWeight(s.weight);
+      const r = parseWeight(s.reps);
+      if (w !== null && (bestWeight === null || w > bestWeight)) {
+        bestWeight = w;
+      }
+      if (w !== null && r !== null) {
+        const vol = w * r;
+        if (bestVolume === null || vol > bestVolume) {
+          bestVolume = vol;
+          bestVolumeLabel = `${formatWeight(w)}×${formatWeight(r)}`;
+        }
+      }
+    }
+  }
+
+  return `
+    <div class="progress-controls">
+      <label class="field-label" for="progress-ex-select">Wybierz ćwiczenie</label>
+      <select id="progress-ex-select" class="field-select">
+        ${allExercises
+          .map(
+            (e) =>
+              `<option value="${escapeHtml(e.id)}" ${e.id === state.progressExerciseId ? 'selected' : ''}>${escapeHtml(e.workoutName)} · ${e.code ? `${escapeHtml(e.code)} ` : ''}${escapeHtml(e.name)}</option>`
+          )
+          .join('')}
+      </select>
+    </div>
+
+    ${
+      entries.length === 0
+        ? `<div class="empty-state"><p>Nie zapisano jeszcze żadnej serii dla tego ćwiczenia.</p></div>`
+        : `
+      <div class="best-strip">
+        <div class="stat-tile">
+          <div class="stat-tile-label">Największy ciężar</div>
+          <div class="stat-tile-value">${bestWeight !== null ? `${escapeHtml(formatWeight(bestWeight))} kg` : '—'}</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-label">Najlepsza seria</div>
+          <div class="stat-tile-value">${bestVolumeLabel ? escapeHtml(bestVolumeLabel) : '—'}</div>
+        </div>
+      </div>
+      <div class="history-list">
+        ${entries
+          .map(
+            (entry) => `
+          <div class="history-card" style="padding:12px 14px">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px">
+              <strong style="font-size:13.5px">${escapeHtml(formatFullDate(entry.date))}</strong>
+              <span class="history-badge">${escapeHtml(entry.workoutId)}</span>
+            </div>
+            <div class="history-sets-wrap">
+              ${entry.sets
+                .map((s) => {
+                  const lbl =
+                    s.weight && s.reps
+                      ? `${s.weight} kg × ${s.reps}`
+                      : s.weight
+                      ? `${s.weight} kg`
+                      : `${s.reps}`;
+                  return `<span class="set-pill">${escapeHtml(lbl)}</span>`;
+                })
+                .join('')}
+            </div>
+            ${entry.note ? `<div class="history-ex-note">${escapeHtml(entry.note)}</div>` : ''}
+          </div>
+        `
+          )
+          .join('')}
+      </div>
+    `
+    }
+  `;
+}
+
+// ---------- Tab 3: Plan & Ustawienia ----------
+function renderPlanTab() {
+  const workout = getWorkout(state.planWorkoutId);
+
+  const switcherHtml = `
+    <div class="workout-switcher">
+      ${state.plan.workouts
+        .map(
+          (w) => `
+        <button
+          type="button"
+          class="workout-pill ${w.id === workout.id ? 'active' : ''}"
+          data-action="select-plan-workout"
+          data-workout-id="${escapeHtml(w.id)}"
+        >
+          <span class="workout-pill-title">${escapeHtml(w.name)}</span>
+          <span class="workout-pill-meta">${w.exercises.length} ćw.</span>
+        </button>
+      `
+        )
+        .join('')}
+    </div>
+  `;
+
+  const listHtml =
+    workout.exercises.length === 0
+      ? `
+      <div class="empty-state">
+        <p>${escapeHtml(workout.name)} nie ma jeszcze żadnych ćwiczeń.</p>
+        <button type="button" class="btn btn-primary" data-action="open-add-exercise" data-workout-id="${escapeHtml(workout.id)}">
+          ${ICONS.plus} Dodaj ćwiczenie
+        </button>
+      </div>
+    `
+      : `
+      <div class="plan-list">
+        ${workout.exercises
+          .map(
+            (ex, idx) => `
+          <div class="plan-item">
+            <div class="plan-item-top">
+              <div class="ex-title-wrap">
+                ${ex.code ? `<span class="ex-code">${escapeHtml(ex.code)}</span>` : ''}
+                <div style="min-width:0">
+                  <div class="ex-name" style="font-size:14.5px">${escapeHtml(ex.name)}</div>
+                  <div class="plan-item-meta">
+                    <span>${escapeHtml(ex.section || '')}</span>
+                    <span>· ${escapeHtml(ex.setsLabel || String(ex.setsCount))} × ${escapeHtml(ex.repRange || '—')}</span>
+                    ${ex.groupId ? `<span class="plan-group-tag">${escapeHtml(ex.groupType === 'obwod' ? 'Obwód' : 'Superseria')} ${escapeHtml(ex.groupId)}</span>` : ''}
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="plan-item-actions">
+              <div class="plan-move-btns">
+                <button type="button" class="chip-btn" data-action="move-exercise" data-workout-id="${escapeHtml(workout.id)}" data-index="${idx}" data-dir="-1" ${idx === 0 ? 'disabled style="opacity:0.35"' : ''} aria-label="Przesuń wyżej">${ICONS.up}</button>
+                <button type="button" class="chip-btn" data-action="move-exercise" data-workout-id="${escapeHtml(workout.id)}" data-index="${idx}" data-dir="1" ${idx === workout.exercises.length - 1 ? 'disabled style="opacity:0.35"' : ''} aria-label="Przesuń niżej">${ICONS.down}</button>
+              </div>
+              <div class="plan-edit-btns">
+                <button type="button" class="chip-btn" data-action="open-edit-exercise" data-workout-id="${escapeHtml(workout.id)}" data-exercise-id="${escapeHtml(ex.id)}">${ICONS.edit} Edytuj</button>
+                <button type="button" class="chip-btn" style="color:var(--danger)" data-action="delete-exercise" data-workout-id="${escapeHtml(workout.id)}" data-exercise-id="${escapeHtml(ex.id)}" aria-label="Usuń ćwiczenie">${ICONS.trash}</button>
+              </div>
+            </div>
+          </div>
+        `
+          )
+          .join('')}
+      </div>
+    `;
+
+  const settingsHtml = `
+    <div class="settings-card">
+      <h2>Ustawienia i kopia zapasowa</h2>
+
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-name">Motyw</div>
+          <div class="setting-desc">Ciemny idealny na siłownię</div>
+        </div>
+        <div class="seg-control">
+          <button type="button" class="seg-btn ${state.settings.theme === 'dark' ? 'active' : ''}" data-action="set-theme" data-theme="dark">Ciemny</button>
+          <button type="button" class="seg-btn ${state.settings.theme === 'light' ? 'active' : ''}" data-action="set-theme" data-theme="light">Jasny</button>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-name">Skok ciężaru (kg)</div>
+          <div class="setting-desc">Dla przycisków − i + przy seriach</div>
+        </div>
+        <div class="seg-control">
+          ${[1.25, 2.5, 5]
+            .map(
+              (step) =>
+                `<button type="button" class="seg-btn ${Number(state.settings.weightStep) === step ? 'active' : ''}" data-action="set-weight-step" data-step="${step}">${String(step).replace('.', ',')}</button>`
+            )
+            .join('')}
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-name">Auto-start minutnika</div>
+          <div class="setting-desc">Po odhaczeniu serii (✓)</div>
+        </div>
+        <button type="button" class="toggle-switch ${state.settings.autoStartTimer ? 'on' : ''}" data-action="toggle-setting" data-key="autoStartTimer" aria-pressed="${state.settings.autoStartTimer}" aria-label="Auto-start minutnika"></button>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-name">Dźwięk i wibracje</div>
+          <div class="setting-desc">Sygnał na koniec przerwy</div>
+        </div>
+        <button type="button" class="toggle-switch ${state.settings.soundEnabled ? 'on' : ''}" data-action="toggle-setting" data-key="soundEnabled" aria-pressed="${state.settings.soundEnabled}" aria-label="Dźwięk i wibracje"></button>
+      </div>
+
+      <div class="backup-grid">
+        <button type="button" class="btn btn-secondary btn-sm" data-action="export-backup">Eksportuj JSON</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="import-backup">Importuj JSON</button>
+      </div>
+
+      <button type="button" class="btn btn-danger btn-sm" data-action="reset-default-plan">
+        Przywróć domyślny plan A i B
+      </button>
+      <p class="helper-text" style="margin-top:-6px">Wszystkie dane zapisują się lokalnie w pamięci przeglądarki. Przywrócenie planu nie usuwa historii treningów.</p>
+    </div>
+  `;
+
+  elMain.innerHTML = `
+    ${switcherHtml}
+    <div class="plan-toolbar">
+      <strong style="font-size:15px">${escapeHtml(workout.name)}</strong>
+      <button type="button" class="btn btn-primary btn-sm" data-action="open-add-exercise" data-workout-id="${escapeHtml(workout.id)}">
+        ${ICONS.plus} Dodaj ćwiczenie
+      </button>
+    </div>
+    ${listHtml}
+    ${settingsHtml}
+  `;
+}
+
+// ---------- Modals ----------
+function openModal(html) {
+  elModalRoot.innerHTML = html;
+  elModalRoot.classList.remove('hidden');
+}
+
+function closeModal() {
+  elModalRoot.classList.add('hidden');
+  elModalRoot.innerHTML = '';
+}
+
+function openQuickTimerModal() {
+  const presets = [
+    { sec: 30, label: '0:30' },
+    { sec: 45, label: '0:45' },
+    { sec: 60, label: '1:00' },
+    { sec: 90, label: '1:30' },
+    { sec: 120, label: '2:00' },
+    { sec: 150, label: '2:30' },
+    { sec: 180, label: '3:00' },
+    { sec: 240, label: '4:00' },
+    { sec: 300, label: '5:00' }
+  ];
+  openModal(`
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2>Szybki minutnik przerw</h2>
+        <button type="button" class="icon-btn" data-action="close-modal" aria-label="Zamknij">${ICONS.close}</button>
+      </div>
+      <div class="modal-body">
+        <div class="preset-grid">
+          ${presets
+            .map(
+              (p) =>
+                `<button type="button" class="preset-btn" data-action="pick-timer-preset" data-seconds="${p.sec}">${p.label}</button>`
+            )
+            .join('')}
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function openExerciseModal(workoutId, existingExercise = null) {
+  const workout = getWorkout(workoutId);
+  const isEdit = Boolean(existingExercise);
+  const existingGroups = Array.from(
+    new Set(workout.exercises.map((e) => e.groupId).filter(Boolean))
+  );
+  const ex = existingExercise || {
+    code: '',
+    name: '',
+    section: 'Ćwiczenie główne',
+    sectionRir: '',
+    groupId: '',
+    groupType: 'superseria',
+    groupRestAfter: '',
+    groupRestSeconds: 90,
+    setsCount: 3,
+    setsLabel: '3',
+    repRange: '6–8',
+    restText: 'przerwa 2 min',
+    restSeconds: 120,
+    notes: '',
+    videoUrl: '',
+    trackWeight: true
+  };
+
+  openModal(`
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2>${isEdit ? 'Edytuj ćwiczenie' : `Nowe ćwiczenie (${escapeHtml(workout.name)})`}</h2>
+        <button type="button" class="icon-btn" data-action="close-modal" aria-label="Zamknij">${ICONS.close}</button>
+      </div>
+      <form id="exercise-form" class="modal-body" data-workout-id="${escapeHtml(workoutId)}" data-exercise-id="${escapeHtml(existingExercise ? existingExercise.id : '')}">
+        <div class="form-grid-3">
+          <div>
+            <label class="field-label" for="ex-f-code">Kod</label>
+            <input id="ex-f-code" name="code" class="field-input" value="${escapeHtml(ex.code)}" placeholder="np. 6A">
+          </div>
+          <div>
+            <label class="field-label" for="ex-f-name">Nazwa ćwiczenia *</label>
+            <input id="ex-f-name" name="name" class="field-input" required value="${escapeHtml(ex.name)}" placeholder="np. Wyciskanie hantli">
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div>
+            <label class="field-label" for="ex-f-section">Sekcja</label>
+            <input id="ex-f-section" name="section" class="field-input" list="sections-datalist" value="${escapeHtml(ex.section || '')}" placeholder="Ćwiczenie główne">
+            <datalist id="sections-datalist">
+              ${STANDARD_SECTIONS.map((s) => `<option value="${escapeHtml(s)}"></option>`).join('')}
+            </datalist>
+          </div>
+          <div>
+            <label class="field-label" for="ex-f-rir">Zapas / RIR</label>
+            <input id="ex-f-rir" name="sectionRir" class="field-input" value="${escapeHtml(ex.sectionRir || '')}" placeholder="np. RIR 1–2">
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div>
+            <label class="field-label" for="ex-f-sets">Liczba serii</label>
+            <input id="ex-f-sets" name="setsCount" type="number" min="1" max="15" class="field-input" value="${escapeHtml(ex.setsCount || 3)}">
+          </div>
+          <div>
+            <label class="field-label" for="ex-f-setslabel">Etykieta serii</label>
+            <input id="ex-f-setslabel" name="setsLabel" class="field-input" value="${escapeHtml(ex.setsLabel || '')}" placeholder="np. 3 lub 1-2">
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div>
+            <label class="field-label" for="ex-f-reps">Zakres powtórzeń</label>
+            <input id="ex-f-reps" name="repRange" class="field-input" value="${escapeHtml(ex.repRange || '')}" placeholder="np. 5–9, 8/str, MAX">
+          </div>
+          <div>
+            <label class="field-label" for="ex-f-restsec">Minutnik (sek.)</label>
+            <input id="ex-f-restsec" name="restSeconds" type="number" min="0" max="900" step="5" class="field-input" value="${escapeHtml(ex.restSeconds ?? 90)}">
+          </div>
+        </div>
+
+        <div>
+          <label class="field-label" for="ex-f-resttext">Opis przerwy</label>
+          <input id="ex-f-resttext" name="restText" class="field-input" value="${escapeHtml(ex.restText || '')}" placeholder="np. przerwa 2–3 min lub 1 min do 6B">
+        </div>
+
+        <div class="form-grid-2">
+          <div>
+            <label class="field-label" for="ex-f-group">Grupa (opcjonalnie)</label>
+            <input id="ex-f-group" name="groupId" class="field-input" list="groups-datalist" value="${escapeHtml(ex.groupId || '')}" placeholder="np. c-g1">
+            <datalist id="groups-datalist">
+              ${existingGroups.map((g) => `<option value="${escapeHtml(g)}"></option>`).join('')}
+            </datalist>
+            <p class="helper-text">Ten sam ID łączy ćwiczenia w superserię / obwód.</p>
+          </div>
+          <div>
+            <label class="field-label" for="ex-f-grouptype">Typ grupy</label>
+            <select id="ex-f-grouptype" name="groupType" class="field-select">
+              <option value="superseria" ${ex.groupType === 'superseria' ? 'selected' : ''}>Superseria</option>
+              <option value="obwod" ${ex.groupType === 'obwod' ? 'selected' : ''}>Obwód</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div>
+            <label class="field-label" for="ex-f-grouprest">Przerwa po grupie (tekst)</label>
+            <input id="ex-f-grouprest" name="groupRestAfter" class="field-input" value="${escapeHtml(ex.groupRestAfter || '')}" placeholder="np. przerwa 1–2 min">
+          </div>
+          <div>
+            <label class="field-label" for="ex-f-grouprestsec">Przerwa po grupie (sek.)</label>
+            <input id="ex-f-grouprestsec" name="groupRestSeconds" type="number" min="0" max="900" step="5" class="field-input" value="${escapeHtml(ex.groupRestSeconds ?? 0)}">
+          </div>
+        </div>
+
+        <div>
+          <label class="field-label" for="ex-f-notes">Uwagi / technika</label>
+          <textarea id="ex-f-notes" name="notes" class="field-textarea" placeholder="np. zawsze ruch inicjuj z łopatki">${escapeHtml(ex.notes || '')}</textarea>
+        </div>
+
+        <div>
+          <label class="field-label" for="ex-f-video">Link do filmiku (opcjonalnie)</label>
+          <input id="ex-f-video" name="videoUrl" type="url" class="field-input" value="${escapeHtml(ex.videoUrl || '')}" placeholder="https://...">
+        </div>
+
+        <label class="checkbox-row">
+          <input type="checkbox" name="trackWeight" ${ex.trackWeight ? 'checked' : ''}>
+          <span>Śledź ciężar (kg)</span>
+        </label>
+      </form>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-action="close-modal">Anuluj</button>
+        <button type="submit" form="exercise-form" class="btn btn-primary">${isEdit ? 'Zapisz zmiany' : 'Dodaj'}</button>
+      </div>
+    </div>
+  `);
+}
+
+// ---------- Actions ----------
+function handleAction(action, target) {
+  switch (action) {
+    case 'select-workout': {
+      state.activeWorkoutId = target.dataset.workoutId;
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      break;
+    }
+
+    case 'select-plan-workout': {
+      state.planWorkoutId = target.dataset.workoutId;
+      render();
+      break;
+    }
+
+    case 'add-first-exercise': {
+      const wId = target.dataset.workoutId;
+      state.tab = 'plan';
+      state.planWorkoutId = wId;
+      render();
+      openExerciseModal(wId, null);
+      break;
+    }
+
+    case 'toggle-warmup-done': {
+      const draft = ensureDraft(state.activeWorkoutId);
+      draft.warmupDone = !draft.warmupDone;
+      if (draft.warmupDone) markDraftStarted(state.activeWorkoutId);
+      persistDraft(state.activeWorkoutId);
+      const card = document.getElementById('warmup-card');
+      if (card) card.classList.toggle('done', draft.warmupDone);
+      break;
+    }
+
+    case 'toggle-warmup-expand': {
+      state.warmupExpanded = !state.warmupExpanded;
+      renderWorkoutTab();
+      break;
+    }
+
+    case 'start-timer': {
+      const sec = Number(target.dataset.seconds) || 60;
+      const label = target.dataset.label || 'Przerwa';
+      restTimer.start(sec, label);
+      break;
+    }
+
+    case 'pick-timer-preset': {
+      const sec = Number(target.dataset.seconds) || 60;
+      restTimer.start(sec, 'Przerwa');
+      closeModal();
+      break;
+    }
+
+    case 'close-modal': {
+      closeModal();
+      break;
+    }
+
+    case 'copy-last': {
+      const exId = target.dataset.exerciseId;
+      const lastLog = getLastExerciseLog(state.history, exId);
+      if (!lastLog) return;
+      const draft = ensureDraft(state.activeWorkoutId);
+      const exDraft = draft.exercises[exId];
+      if (!exDraft) return;
+      markDraftStarted(state.activeWorkoutId);
+      exDraft.sets = lastLog.sets.map((s) => ({
+        weight: s.weight ?? '',
+        reps: s.reps ?? '',
+        done: false
+      }));
+      if (exDraft.sets.some((s) => s.weight !== '')) {
+        exDraft.showWeight = true;
+      }
+      persistDraft(state.activeWorkoutId);
+      renderWorkoutTab();
+      updateLiveProgressUI();
+      showToast('Przepisano ostatnie ciężary i powtórzenia');
+      break;
+    }
+
+    case 'step-weight': {
+      const exId = target.dataset.exerciseId;
+      const idx = Number(target.dataset.setIndex);
+      const dir = Number(target.dataset.delta);
+      const draft = ensureDraft(state.activeWorkoutId);
+      const exDraft = draft.exercises[exId];
+      if (!exDraft || !exDraft.sets[idx]) return;
+      markDraftStarted(state.activeWorkoutId);
+      const step = Number(state.settings.weightStep) || 2.5;
+      let current = parseWeight(exDraft.sets[idx].weight);
+      if (current === null) {
+        const lastLog = getLastExerciseLog(state.history, exId);
+        const lastW = parseWeight(lastLog?.sets?.[idx]?.weight);
+        current = lastW !== null ? lastW : 0;
+      }
+      const nextVal = Math.max(0, Math.round((current + dir * step) * 100) / 100);
+      const formatted = formatWeight(nextVal);
+      exDraft.sets[idx].weight = formatted;
+      persistDraft(state.activeWorkoutId);
+      const input = elMain.querySelector(
+        `input[data-field="weight"][data-exercise-id="${CSS.escape(exId)}"][data-set-index="${idx}"]`
+      );
+      if (input) input.value = formatted;
+      break;
+    }
+
+    case 'step-reps': {
+      const exId = target.dataset.exerciseId;
+      const idx = Number(target.dataset.setIndex);
+      const dir = Number(target.dataset.delta);
+      const workout = getWorkout(state.activeWorkoutId);
+      const ex = workout.exercises.find((e) => e.id === exId);
+      const draft = ensureDraft(state.activeWorkoutId);
+      const exDraft = draft.exercises[exId];
+      if (!exDraft || !exDraft.sets[idx]) return;
+      markDraftStarted(state.activeWorkoutId);
+      let current = parseWeight(exDraft.sets[idx].reps);
+      if (current === null) {
+        const lastLog = getLastExerciseLog(state.history, exId);
+        const lastR = parseWeight(lastLog?.sets?.[idx]?.reps);
+        const fallback = getDefaultRepNumber(ex?.repRange) ?? 1;
+        current = lastR !== null ? lastR : dir > 0 ? fallback - 1 : fallback + 1;
+      }
+      const nextVal = Math.max(0, Math.round(current + dir));
+      exDraft.sets[idx].reps = String(nextVal);
+      persistDraft(state.activeWorkoutId);
+      const input = elMain.querySelector(
+        `input[data-field="reps"][data-exercise-id="${CSS.escape(exId)}"][data-set-index="${idx}"]`
+      );
+      if (input) input.value = String(nextVal);
+      break;
+    }
+
+    case 'toggle-set-done': {
+      const exId = target.dataset.exerciseId;
+      const idx = Number(target.dataset.setIndex);
+      const workout = getWorkout(state.activeWorkoutId);
+      const ex = workout.exercises.find((e) => e.id === exId);
+      const draft = ensureDraft(state.activeWorkoutId);
+      const exDraft = draft.exercises[exId];
+      if (!exDraft || !exDraft.sets[idx]) return;
+      markDraftStarted(state.activeWorkoutId);
+      const nextDone = !exDraft.sets[idx].done;
+      exDraft.sets[idx].done = nextDone;
+      persistDraft(state.activeWorkoutId);
+
+      const row = elMain.querySelector(`[data-set-row="${CSS.escape(exId)}-${idx}"]`);
+      if (row) row.classList.toggle('done', nextDone);
+      target.setAttribute('aria-pressed', String(nextDone));
+      updateLiveProgressUI();
+
+      // Update draft dot on active pill if needed
+      const activePill = elMain.querySelector(`.workout-pill[data-workout-id="${CSS.escape(workout.id)}"]`);
+      if (activePill && !activePill.querySelector('.draft-dot') && draftHasProgress(workout.id)) {
+        const dot = document.createElement('span');
+        dot.className = 'draft-dot';
+        activePill.prepend(dot);
+      }
+
+      if (nextDone && state.settings.autoStartTimer && ex) {
+        const timerSec = ex.restSeconds > 0 ? ex.restSeconds : ex.groupRestSeconds > 0 ? ex.groupRestSeconds : 0;
+        const timerLabel = ex.restSeconds > 0 ? ex.restText || ex.name : ex.groupRestAfter || ex.name;
+        if (timerSec > 0) {
+          restTimer.start(timerSec, timerLabel);
+        }
+      }
+      break;
+    }
+
+    case 'add-set': {
+      const exId = target.dataset.exerciseId;
+      const draft = ensureDraft(state.activeWorkoutId);
+      const exDraft = draft.exercises[exId];
+      if (!exDraft) return;
+      const prev = exDraft.sets[exDraft.sets.length - 1];
+      exDraft.sets.push({
+        weight: prev ? prev.weight : '',
+        reps: '',
+        done: false
+      });
+      persistDraft(state.activeWorkoutId);
+      renderWorkoutTab();
+      updateLiveProgressUI();
+      break;
+    }
+
+    case 'remove-set': {
+      const exId = target.dataset.exerciseId;
+      const draft = ensureDraft(state.activeWorkoutId);
+      const exDraft = draft.exercises[exId];
+      if (!exDraft || exDraft.sets.length <= 1) return;
+      exDraft.sets.pop();
+      persistDraft(state.activeWorkoutId);
+      renderWorkoutTab();
+      updateLiveProgressUI();
+      break;
+    }
+
+    case 'toggle-weight-col': {
+      const exId = target.dataset.exerciseId;
+      const draft = ensureDraft(state.activeWorkoutId);
+      const exDraft = draft.exercises[exId];
+      if (!exDraft) return;
+      exDraft.showWeight = !exDraft.showWeight;
+      persistDraft(state.activeWorkoutId);
+      renderWorkoutTab();
+      break;
+    }
+
+    case 'toggle-ex-note': {
+      const exId = target.dataset.exerciseId;
+      if (state.openNotes.has(exId)) {
+        state.openNotes.delete(exId);
+      } else {
+        state.openNotes.add(exId);
+      }
+      renderWorkoutTab();
+      break;
+    }
+
+    case 'finish-workout': {
+      const workout = getWorkout(state.activeWorkoutId);
+      const draft = ensureDraft(workout.id);
+      const recordedExercises = [];
+
+      for (const ex of workout.exercises) {
+        const exDraft = draft.exercises[ex.id];
+        if (!exDraft) continue;
+        const filledSets = exDraft.sets
+          .filter((s) => s.done || s.weight !== '' || s.reps !== '')
+          .map((s) => ({
+            weight: String(s.weight ?? '').trim(),
+            reps: String(s.reps ?? '').trim(),
+            done: Boolean(s.done)
+          }));
+        const hasNote = exDraft.note && exDraft.note.trim() !== '';
+        if (filledSets.length > 0 || hasNote) {
+          recordedExercises.push({
+            exerciseId: ex.id,
+            code: ex.code || '',
+            name: ex.name,
+            sets: filledSets,
+            note: (exDraft.note || '').trim()
+          });
+        }
+      }
+
+      if (recordedExercises.length === 0) {
+        showToast('Zaznacz lub wpisz przynajmniej jedną serię przed zapisem', true);
+        return;
+      }
+
+      const durationMinutes = draft.startedAt
+        ? Math.max(1, Math.round((Date.now() - new Date(draft.startedAt).getTime()) / 60000))
+        : null;
+
+      const session = {
+        id: generateId('ses'),
+        workoutId: workout.id,
+        workoutName: workout.name,
+        date: new Date().toISOString(),
+        durationMinutes,
+        note: (draft.note || '').trim(),
+        exercises: recordedExercises
+      };
+
+      state.history = saveCompletedSession(session, state.history);
+      delete state.drafts[workout.id];
+      state.openNotes.clear();
+      restTimer.stop();
+      state.expandedSessions.add(session.id);
+
+      showToast(`${workout.name} zapisany w historii!`);
+      renderWorkoutTab();
+      updateLiveProgressUI();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      break;
+    }
+
+    case 'reset-draft': {
+      const wId = state.activeWorkoutId;
+      if (!window.confirm('Wyczyścić wszystkie wpisane dane z bieżącego treningu?')) return;
+      clearDraft(wId);
+      delete state.drafts[wId];
+      state.openNotes.clear();
+      renderWorkoutTab();
+      updateLiveProgressUI();
+      showToast('Wyczyszczono bieżący trening');
+      break;
+    }
+
+    case 'set-history-tab': {
+      state.historyTab = target.dataset.sub;
+      renderHistoryTab();
+      break;
+    }
+
+    case 'toggle-session': {
+      const sId = target.dataset.sessionId;
+      if (state.expandedSessions.has(sId)) {
+        state.expandedSessions.delete(sId);
+      } else {
+        state.expandedSessions.add(sId);
+      }
+      renderHistoryTab();
+      break;
+    }
+
+    case 'delete-session': {
+      const sId = target.dataset.sessionId;
+      if (!window.confirm('Usunąć ten trening z historii?')) return;
+      state.history = deleteSession(sId, state.history);
+      state.expandedSessions.delete(sId);
+      renderHistoryTab();
+      showToast('Usunięto wpis z historii');
+      break;
+    }
+
+    case 'open-add-exercise': {
+      openExerciseModal(target.dataset.workoutId, null);
+      break;
+    }
+
+    case 'open-edit-exercise': {
+      const w = getWorkout(target.dataset.workoutId);
+      const ex = w.exercises.find((e) => e.id === target.dataset.exerciseId);
+      if (ex) openExerciseModal(w.id, ex);
+      break;
+    }
+
+    case 'move-exercise': {
+      const w = getWorkout(target.dataset.workoutId);
+      const idx = Number(target.dataset.index);
+      const dir = Number(target.dataset.dir);
+      const nextIdx = idx + dir;
+      if (nextIdx < 0 || nextIdx >= w.exercises.length) return;
+      const [item] = w.exercises.splice(idx, 1);
+      w.exercises.splice(nextIdx, 0, item);
+      savePlan(state.plan);
+      renderPlanTab();
+      break;
+    }
+
+    case 'delete-exercise': {
+      const w = getWorkout(target.dataset.workoutId);
+      const ex = w.exercises.find((e) => e.id === target.dataset.exerciseId);
+      if (!ex) return;
+      if (!window.confirm(`Usunąć ćwiczenie „${ex.name}” z ${w.name}?`)) return;
+      w.exercises = w.exercises.filter((e) => e.id !== ex.id);
+      savePlan(state.plan);
+      renderPlanTab();
+      showToast('Usunięto ćwiczenie');
+      break;
+    }
+
+    case 'set-theme': {
+      state.settings.theme = target.dataset.theme === 'light' ? 'light' : 'dark';
+      saveSettings(state.settings);
+      applyTheme();
+      renderPlanTab();
+      break;
+    }
+
+    case 'set-weight-step': {
+      state.settings.weightStep = Number(target.dataset.step) || 2.5;
+      saveSettings(state.settings);
+      renderPlanTab();
+      break;
+    }
+
+    case 'toggle-setting': {
+      const key = target.dataset.key;
+      state.settings[key] = !state.settings[key];
+      if (key === 'soundEnabled') {
+        restTimer.setSoundEnabled(state.settings.soundEnabled);
+      }
+      saveSettings(state.settings);
+      renderPlanTab();
+      break;
+    }
+
+    case 'export-backup': {
+      exportAllData({
+        plan: state.plan,
+        history: state.history,
+        settings: state.settings
+      });
+      showToast('Pobrano kopię zapasową JSON');
+      break;
+    }
+
+    case 'import-backup': {
+      elImportInput.value = '';
+      elImportInput.click();
+      break;
+    }
+
+    case 'reset-default-plan': {
+      if (!window.confirm('Przywrócić domyślny plan A i B (oraz pusty C)? Historia treningów zostanie zachowana.')) return;
+      state.plan = resetPlanToDefault();
+      renderPlanTab();
+      showToast('Przywrócono domyślny plan');
+      break;
+    }
+  }
+}
+
+// ---------- Event Delegation ----------
+document.addEventListener('click', (e) => {
+  const actionEl = e.target.closest('[data-action]');
+  if (actionEl) {
+    handleAction(actionEl.dataset.action, actionEl);
+    return;
+  }
+
+  const navTab = e.target.closest('.nav-tab');
+  if (navTab) {
+    state.tab = navTab.dataset.tab;
+    render();
+    window.scrollTo({ top: 0 });
+    return;
+  }
+
+  if (e.target === elModalRoot) {
+    closeModal();
+  }
+});
+
+// Input updates — NEVER re-render DOM on input so keyboard focus stays intact on mobile
+elMain.addEventListener('input', (e) => {
+  const target = e.target;
+  if (target.id === 'session-note-input') {
+    const draft = ensureDraft(state.activeWorkoutId);
+    draft.note = target.value;
+    persistDraft(state.activeWorkoutId);
+    return;
+  }
+  const field = target.dataset.field;
+  if (!field) return;
+  const exId = target.dataset.exerciseId;
+  const draft = ensureDraft(state.activeWorkoutId);
+  const exDraft = draft.exercises[exId];
+  if (!exDraft) return;
+
+  if (field === 'weight' || field === 'reps') {
+    const idx = Number(target.dataset.setIndex);
+    if (!exDraft.sets[idx]) return;
+    markDraftStarted(state.activeWorkoutId);
+    exDraft.sets[idx][field] = target.value;
+    persistDraft(state.activeWorkoutId);
+  } else if (field === 'ex-note') {
+    exDraft.note = target.value;
+    persistDraft(state.activeWorkoutId);
+  }
+});
+
+elMain.addEventListener('change', (e) => {
+  if (e.target.id === 'progress-ex-select') {
+    state.progressExerciseId = e.target.value;
+    renderHistoryTab();
+  }
+});
+
+// Form submit for Add/Edit Exercise modal
+document.addEventListener('submit', (e) => {
+  if (e.target.id !== 'exercise-form') return;
+  e.preventDefault();
+  const form = e.target;
+  const workoutId = form.dataset.workoutId;
+  const existingId = form.dataset.exerciseId;
+  const workout = getWorkout(workoutId);
+  const fd = new FormData(form);
+
+  const name = String(fd.get('name') || '').trim();
+  if (!name) {
+    showToast('Podaj nazwę ćwiczenia', true);
+    return;
+  }
+
+  const setsCount = Math.max(1, Math.min(15, Number(fd.get('setsCount')) || 3));
+  const groupId = String(fd.get('groupId') || '').trim() || null;
+
+  const updated = {
+    id: existingId || generateId(workoutId.toLowerCase()),
+    code: String(fd.get('code') || '').trim(),
+    name,
+    section: String(fd.get('section') || '').trim() || 'Ćwiczenia',
+    sectionRir: String(fd.get('sectionRir') || '').trim(),
+    groupId,
+    groupType: groupId ? String(fd.get('groupType') || 'superseria') : null,
+    groupRestAfter: groupId ? String(fd.get('groupRestAfter') || '').trim() || null : null,
+    groupRestSeconds: groupId ? Math.max(0, Number(fd.get('groupRestSeconds')) || 0) : 0,
+    setsCount,
+    setsLabel: String(fd.get('setsLabel') || '').trim() || String(setsCount),
+    repRange: String(fd.get('repRange') || '').trim(),
+    restText: String(fd.get('restText') || '').trim(),
+    restSeconds: Math.max(0, Number(fd.get('restSeconds')) || 0),
+    notes: String(fd.get('notes') || '').trim(),
+    videoUrl: String(fd.get('videoUrl') || '').trim(),
+    trackWeight: form.elements.trackWeight.checked
+  };
+
+  if (existingId) {
+    const idx = workout.exercises.findIndex((ex) => ex.id === existingId);
+    if (idx !== -1) workout.exercises[idx] = updated;
+    showToast('Zapisano zmiany w ćwiczeniu');
+  } else {
+    workout.exercises.push(updated);
+    showToast(`Dodano ćwiczenie do ${workout.name}`);
+  }
+
+  savePlan(state.plan);
+  // Keep draft aligned if user changed trackWeight or added sets
+  if (state.drafts[workoutId]?.exercises?.[updated.id]) {
+    state.drafts[workoutId].exercises[updated.id].showWeight = updated.trackWeight;
+    persistDraft(workoutId);
+  }
+  closeModal();
+  render();
+});
+
+// Header buttons
+document.getElementById('btn-quick-timer').addEventListener('click', openQuickTimerModal);
+document.getElementById('btn-theme-toggle').addEventListener('click', () => {
+  state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark';
+  saveSettings(state.settings);
+  applyTheme();
+  if (state.tab === 'plan') renderPlanTab();
+});
+
+// Floating timer controls
+document.getElementById('timer-minus').addEventListener('click', () => restTimer.adjust(-15));
+document.getElementById('timer-plus').addEventListener('click', () => restTimer.adjust(15));
+document.getElementById('timer-pause').addEventListener('click', () => restTimer.togglePause());
+document.getElementById('timer-stop').addEventListener('click', () => restTimer.stop());
+
+// JSON Import handler
+elImportInput.addEventListener('change', () => {
+  const file = elImportInput.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const imported = importAllData(String(reader.result || ''));
+      state.plan = imported.plan;
+      state.history = imported.history;
+      state.settings = imported.settings;
+      restTimer.setSoundEnabled(state.settings.soundEnabled);
+      applyTheme();
+      render();
+      showToast('Zaimportowano kopię zapasową!');
+    } catch (err) {
+      showToast(err.message || 'Błąd importu pliku', true);
+    }
+  };
+  reader.onerror = () => showToast('Nie udało się odczytać pliku', true);
+  reader.readAsText(file);
+});
+
+// Close modal on Escape
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !elModalRoot.classList.contains('hidden')) {
+    closeModal();
+  }
+});
+
+// Register Service Worker for offline PWA use
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch((err) => {
+      console.warn('Rejestracja Service Workera nie powiodła się:', err);
+    });
+  });
+}
+
+// Initial boot
+applyTheme();
+render();
