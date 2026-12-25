@@ -6,6 +6,9 @@ Lekka, mobilna ściąga na siłownię działająca **w 100% lokalnie i offline**
 
 ## Funkcje
 
+- **Dwa tryby widoku: Ściąga (domyślny) i Dziennik** — przełącznik jednym kliknięciem na górze ekranu:
+  - **Ściąga:** zwarta lista bez odhaczania serii — od razu widzisz kolejność ćwiczeń, serie × powtórzenia, przerwy, uwagi i ostatni ciężar (tapnięcie w ciężar / `+ ciężar` otwiera szybki zapis, który trafia też do Historii).
+  - **Dziennik:** pełne logowanie każdej serii z osobna, odhaczaniem `✓`, przyciskiem „Przepisz” i podsumowaniem treningu.
 - **Plan A / B / C** — startowo zawiera przykładowy, ogólny plan FBW jako szablon (możesz go jednym kliknięciem wyczyścić, edytować albo zaimportować własny plik JSON).
 - **Podział na sekcje i grupy** — sekcje (*Mobilność*, *Prep / Pobudzenie*, *Ćwiczenie główne*, *Asystujące*, *Akcesoryjne*, *Dodatki*), oznaczenia zapasu powtórzeń (RIR), obwody (`1A/1B`) oraz superserie (`5A/5B`) wraz z przerwami.
 - **Ściąga z ostatniego treningu** — przy każdym ćwiczeniu widać ostatnio zapisane ciężary i powtórzenia oraz przycisk **„Przepisz”**.

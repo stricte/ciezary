@@ -11,7 +11,8 @@ export const DEFAULT_SETTINGS = {
   theme: 'dark',
   weightStep: 2.5,
   autoStartTimer: true,
-  soundEnabled: true
+  soundEnabled: true,
+  viewMode: 'simple'
 };
 
 function safeRead(key, fallback) {
@@ -256,4 +257,85 @@ export function clearPlanToEmpty() {
   savePlan(plan);
   safeWrite(KEYS.drafts, {});
   return plan;
+}
+
+function toLocalDateKey(iso) {
+  const d = iso ? new Date(iso) : new Date();
+  if (Number.isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function saveQuickExerciseLog(
+  { workoutId, workoutName, exercise, weight, repsText, note },
+  currentHistory
+) {
+  const cleanWeight = String(weight ?? '').trim();
+  const cleanReps = String(repsText ?? '').trim();
+  const cleanNote = String(note ?? '').trim();
+
+  let sets;
+  if (cleanReps && /[,/]/.test(cleanReps)) {
+    const parts = cleanReps
+      .split(/[,/]+/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    sets =
+      parts.length > 0
+        ? parts.map((r) => ({ weight: cleanWeight, reps: r, done: true }))
+        : [{ weight: cleanWeight, reps: '', done: true }];
+  } else {
+    sets = [{ weight: cleanWeight, reps: cleanReps, done: true }];
+  }
+
+  const entry = {
+    exerciseId: exercise.id,
+    code: exercise.code || '',
+    name: exercise.name,
+    sets,
+    note: cleanNote
+  };
+
+  const nowIso = new Date().toISOString();
+  const todayKey = toLocalDateKey(nowIso);
+  const history = Array.isArray(currentHistory)
+    ? currentHistory.map((s) => ({
+        ...s,
+        exercises: Array.isArray(s.exercises) ? [...s.exercises] : []
+      }))
+    : safeRead(KEYS.history, []);
+
+  const existingIdx = history.findIndex(
+    (s) => s.workoutId === workoutId && toLocalDateKey(s.date) === todayKey
+  );
+
+  if (existingIdx !== -1) {
+    const session = history[existingIdx];
+    const exIdx = session.exercises.findIndex((e) => e.exerciseId === exercise.id);
+    if (exIdx !== -1) {
+      session.exercises[exIdx] = entry;
+    } else {
+      session.exercises.push(entry);
+    }
+    session.date = nowIso;
+    // Keep most recently updated session near top
+    history.splice(existingIdx, 1);
+    history.unshift(session);
+  } else {
+    history.unshift({
+      id: `ses-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      workoutId,
+      workoutName,
+      date: nowIso,
+      durationMinutes: null,
+      note: '',
+      quickMode: true,
+      exercises: [entry]
+    });
+  }
+
+  saveHistory(history);
+  return history;
 }
