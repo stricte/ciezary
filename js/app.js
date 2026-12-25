@@ -12,6 +12,7 @@ import {
   getExerciseHistory,
   parseWeight,
   formatWeight,
+  stepWeightValue,
   exportAllData,
   importAllData,
   resetPlanToDefault,
@@ -956,7 +957,7 @@ function renderExerciseInner(ex, draft, { inGroup = false, isLastInGroup = false
                     >−</button>
                     <input
                       type="text"
-                      inputmode="decimal"
+                      inputmode="text"
                       class="step-input"
                       data-field="weight"
                       data-exercise-id="${escapeHtml(ex.id)}"
@@ -1466,7 +1467,7 @@ function openQuickWeightModal(workoutId, exerciseId) {
               id="qw-weight"
               name="weight"
               type="text"
-              inputmode="decimal"
+              inputmode="text"
               class="step-input"
               value="${escapeHtml(lastWeight)}"
               placeholder="np. 42,5"
@@ -1773,14 +1774,12 @@ function handleAction(action, target) {
       if (!exDraft || !exDraft.sets[idx]) return;
       markDraftStarted(state.activeWorkoutId);
       const step = Number(state.settings.weightStep) || 2.5;
-      let current = parseWeight(exDraft.sets[idx].weight);
-      if (current === null) {
+      let rawVal = exDraft.sets[idx].weight;
+      if (!String(rawVal ?? '').trim()) {
         const lastLog = getLastExerciseLog(state.history, exId);
-        const lastW = parseWeight(lastLog?.sets?.[idx]?.weight);
-        current = lastW !== null ? lastW : 0;
+        rawVal = lastLog?.sets?.[idx]?.weight ?? '';
       }
-      const nextVal = Math.max(0, Math.round((current + dir * step) * 100) / 100);
-      const formatted = formatWeight(nextVal);
+      const formatted = stepWeightValue(rawVal, dir, step);
       exDraft.sets[idx].weight = formatted;
       persistDraft(state.activeWorkoutId);
       const input = elMain.querySelector(
@@ -2056,9 +2055,7 @@ function handleAction(action, target) {
       if (!input) return;
       const dir = Number(target.dataset.delta);
       const step = Number(state.settings.weightStep) || 2.5;
-      const current = parseWeight(input.value) ?? 0;
-      const nextVal = Math.max(0, Math.round((current + dir * step) * 100) / 100);
-      input.value = formatWeight(nextVal);
+      input.value = stepWeightValue(input.value, dir, step);
       break;
     }
 

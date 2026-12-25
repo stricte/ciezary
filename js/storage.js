@@ -162,9 +162,18 @@ export function getExerciseHistory(history, exerciseId) {
   return results; // newest first
 }
 
+const MULT_WEIGHT_RE = /^(\d+)\s*([x×])\s*([0-9]+(?:[.,][0-9]+)?)$/i;
+
 export function parseWeight(val) {
   if (val === null || val === undefined) return null;
-  const cleaned = String(val).trim().replace(',', '.').replace(/[^0-9.\-]/g, '');
+  const raw = String(val).trim();
+  const multMatch = raw.match(MULT_WEIGHT_RE);
+  if (multMatch) {
+    const count = Number.parseInt(multMatch[1], 10);
+    const perUnit = Number.parseFloat(multMatch[3].replace(',', '.'));
+    return Number.isFinite(count) && Number.isFinite(perUnit) ? count * perUnit : null;
+  }
+  const cleaned = raw.replace(',', '.').replace(/[^0-9.\-]/g, '');
   if (cleaned === '' || cleaned === '-' || cleaned === '.') return null;
   const num = Number.parseFloat(cleaned);
   return Number.isFinite(num) ? num : null;
@@ -174,6 +183,21 @@ export function formatWeight(num) {
   if (num === null || num === undefined || !Number.isFinite(num)) return '';
   const rounded = Math.round(num * 100) / 100;
   return String(rounded).replace('.', ',');
+}
+
+export function stepWeightValue(rawVal, dir, step) {
+  const raw = String(rawVal ?? '').trim();
+  const multMatch = raw.match(MULT_WEIGHT_RE);
+  if (multMatch) {
+    const count = multMatch[1];
+    const sep = multMatch[2];
+    const perUnit = Number.parseFloat(multMatch[3].replace(',', '.')) || 0;
+    const nextUnit = Math.max(0, Math.round((perUnit + dir * step) * 100) / 100);
+    return `${count}${sep}${formatWeight(nextUnit)}`;
+  }
+  const current = parseWeight(raw) ?? 0;
+  const nextVal = Math.max(0, Math.round((current + dir * step) * 100) / 100);
+  return formatWeight(nextVal);
 }
 
 export function exportAllData({ plan, history, settings }) {
@@ -218,10 +242,14 @@ export function importAllData(jsonString, fallback = {}) {
 
   const hasHistory = Array.isArray(data.history);
   if (hasHistory) {
-    const nextSettings = {
-      ...DEFAULT_SETTINGS,
-      ...(data.settings && typeof data.settings === 'object' ? data.settings : {})
-    };
+    const baseSettings =
+      fallback.settings && typeof fallback.settings === 'object'
+        ? fallback.settings
+        : { ...DEFAULT_SETTINGS, ...(safeRead(KEYS.settings, {}) || {}) };
+    const nextSettings =
+      data.settings && typeof data.settings === 'object'
+        ? { ...DEFAULT_SETTINGS, ...data.settings }
+        : { ...DEFAULT_SETTINGS, ...baseSettings };
     savePlan(candidatePlan);
     saveHistory(data.history);
     saveSettings(nextSettings);
