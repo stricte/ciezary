@@ -10,9 +10,15 @@ import {
   getLastWorkoutDate,
   getLastExerciseLog,
   getExerciseHistory,
-  parseWeight,
+  parseNumber,
   formatWeight,
-  stepWeightValue,
+  round2,
+  getExerciseWeightMeta,
+  computeTotalWeight,
+  buildSetRecord,
+  getSetNumericWeight,
+  getSetTotalWeight,
+  formatSetWeight,
   exportAllData,
   importAllData,
   resetPlanToDefault,
@@ -297,10 +303,10 @@ function getDefaultRepNumber(repRange) {
 function formatLastSetSummary(sets, trackWeight) {
   return sets
     .map((s) => {
-      const hasW = s.weight !== '' && s.weight !== null && s.weight !== undefined;
+      const wStr = formatSetWeight(s);
       const hasR = s.reps !== '' && s.reps !== null && s.reps !== undefined;
-      if (hasW && hasR) return `${s.weight}×${s.reps}`;
-      if (hasW) return `${s.weight} kg`;
+      if (wStr && hasR) return `${wStr} × ${s.reps}`;
+      if (wStr) return wStr;
       if (hasR) return trackWeight ? `${s.reps} powt.` : `${s.reps}`;
       return null;
     })
@@ -533,31 +539,60 @@ function formatQuickWeightSummary(lastLog, trackWeight) {
   if (!lastLog || !Array.isArray(lastLog.sets) || lastLog.sets.length === 0) return null;
   const nonEmpty = lastLog.sets.filter(
     (s) =>
-      (s.weight !== '' && s.weight !== null && s.weight !== undefined) ||
+      getSetNumericWeight(s) !== null ||
       (s.reps !== '' && s.reps !== null && s.reps !== undefined)
   );
   if (nonEmpty.length === 0) return null;
 
-  const weights = nonEmpty.map((s) => String(s.weight ?? '').trim()).filter(Boolean);
-  const uniqueWeights = Array.from(new Set(weights));
+  const weightKeys = nonEmpty
+    .map((s) => {
+      const w = getSetNumericWeight(s);
+      if (w === null) return null;
+      return `${Number(s.multiplier) || 1}|${Number(s.barWeight) || 0}|${w}`;
+    })
+    .filter(Boolean);
+  const uniqueKeys = Array.from(new Set(weightKeys));
   const reps = nonEmpty.map((s) => String(s.reps ?? '').trim()).filter(Boolean);
 
-  if (uniqueWeights.length === 1) {
+  if (uniqueKeys.length === 1) {
+    const sample = nonEmpty.find((s) => getSetNumericWeight(s) !== null);
+    const w = getSetNumericWeight(sample);
+    const mult = Number(sample.multiplier) || 1;
+    const bar = Number(sample.barWeight) || 0;
+    const total = getSetTotalWeight(sample);
+
+    if (mult > 1 && bar > 0) {
+      return {
+        primary: `${mult}×${formatWeight(w)} kg`,
+        secondary: reps.length > 0
+          ? `${reps.join(', ')} · ${formatWeight(total)} kg`
+          : `+${formatWeight(bar)} = ${formatWeight(total)} kg`,
+        date: formatShortDate(lastLog.date)
+      };
+    }
+    if (mult > 1) {
+      return {
+        primary: `${mult}×${formatWeight(w)} kg`,
+        secondary: reps.length > 0
+          ? `${reps.join(', ')} · ${formatWeight(total)} kg`
+          : `łącznie ${formatWeight(total)} kg`,
+        date: formatShortDate(lastLog.date)
+      };
+    }
     return {
-      primary: `${uniqueWeights[0]} kg`,
+      primary: `${formatWeight(w)} kg`,
       secondary: reps.length > 0 ? reps.join(', ') : '',
       date: formatShortDate(lastLog.date)
     };
   }
-  if (uniqueWeights.length > 1) {
+  if (uniqueKeys.length > 1) {
     return {
       primary: nonEmpty
         .map((s) => {
-          const w = String(s.weight ?? '').trim();
+          const wStr = formatSetWeight(s);
           const r = String(s.reps ?? '').trim();
-          if (w && r) return `${w}×${r}`;
-          if (w) return `${w} kg`;
-          return r;
+          if (wStr && r) return `${wStr}×${r}`;
+          return wStr || r;
         })
         .filter(Boolean)
         .join(' · '),
@@ -924,17 +959,23 @@ function renderExerciseInner(ex, draft, { inGroup = false, isLastInGroup = false
       <div class="sets-list">
         <div class="sets-cols-head ${showWeight ? '' : 'no-weight'}">
           <span>S</span>
-          ${showWeight ? '<span>Ciężar (kg)</span>' : ''}
+          ${
+            showWeight
+              ? `<span>${
+                  getExerciseWeightMeta(ex).multiplier > 1
+                    ? 'Na stronę (kg)'
+                    : 'Ciężar (kg)'
+                }</span>`
+              : ''
+          }
           <span>${ex.repRange && ex.repRange.toLowerCase().includes('s') ? 'Czas / powt.' : 'Powt.'}</span>
           <span>OK</span>
         </div>
         ${exDraft.sets
           .map((set, idx) => {
             const lastSet = lastLog?.sets?.[idx] || null;
-            const wPlaceholder =
-              lastSet && lastSet.weight !== '' && lastSet.weight !== undefined
-                ? String(lastSet.weight)
-                : 'kg';
+            const lastNumW = getSetNumericWeight(lastSet);
+            const wPlaceholder = lastNumW !== null ? formatWeight(lastNumW) : 'kg';
             const rPlaceholder =
               lastSet && lastSet.reps !== '' && lastSet.reps !== undefined
                 ? String(lastSet.reps)
@@ -957,7 +998,7 @@ function renderExerciseInner(ex, draft, { inGroup = false, isLastInGroup = false
                     >−</button>
                     <input
                       type="text"
-                      inputmode="text"
+                      inputmode="decimal"
                       class="step-input"
                       data-field="weight"
                       data-exercise-id="${escapeHtml(ex.id)}"
@@ -1131,11 +1172,12 @@ function renderHistoryTab() {
                   <div class="history-sets-wrap">
                     ${(e.sets || [])
                       .map((s) => {
+                        const wStr = formatSetWeight(s, { includeTotal: true });
                         const label =
-                          s.weight && s.reps
-                            ? `${s.weight} kg × ${s.reps}`
-                            : s.weight
-                            ? `${s.weight} kg`
+                          wStr && s.reps
+                            ? `${wStr} × ${s.reps}`
+                            : wStr
+                            ? wStr
                             : s.reps
                             ? `${s.reps}`
                             : '✓';
@@ -1188,8 +1230,8 @@ function renderProgressView() {
 
   for (const entry of entries) {
     for (const s of entry.sets) {
-      const w = parseWeight(s.weight);
-      const r = parseWeight(s.reps);
+      const w = getSetTotalWeight(s);
+      const r = parseNumber(s.reps);
       if (w !== null && (bestWeight === null || w > bestWeight)) {
         bestWeight = w;
       }
@@ -1242,11 +1284,12 @@ function renderProgressView() {
             <div class="history-sets-wrap">
               ${entry.sets
                 .map((s) => {
+                  const wStr = formatSetWeight(s, { includeTotal: true });
                   const lbl =
-                    s.weight && s.reps
-                      ? `${s.weight} kg × ${s.reps}`
-                      : s.weight
-                      ? `${s.weight} kg`
+                    wStr && s.reps
+                      ? `${wStr} × ${s.reps}`
+                      : wStr
+                      ? wStr
                       : `${s.reps}`;
                   return `<span class="set-pill">${escapeHtml(lbl)}</span>`;
                 })
@@ -1427,13 +1470,41 @@ function closeModal() {
   elModalRoot.innerHTML = '';
 }
 
+function formatTotalPreviewText(rawVal, exercise) {
+  const { multiplier, barWeight } = getExerciseWeightMeta(exercise);
+  if (multiplier <= 1) return '';
+  const w = parseNumber(rawVal);
+  if (w === null) return '';
+  const total = computeTotalWeight(w, multiplier, barWeight);
+  if (total === null) return '';
+  if (barWeight > 0) {
+    return `Łącznie: ${formatWeight(total)} kg (gryf ${formatWeight(barWeight)} + ${multiplier} × ${formatWeight(w)} kg)`;
+  }
+  return `Łącznie: ${formatWeight(total)} kg (${multiplier} × ${formatWeight(w)} kg)`;
+}
+
+function updateQuickWeightPreview(exercise) {
+  const preview = document.getElementById('qw-total-preview');
+  const input = document.getElementById('qw-weight');
+  if (!preview || !input || !exercise) return;
+  const text = formatTotalPreviewText(input.value, exercise);
+  if (text) {
+    preview.textContent = text;
+    preview.classList.remove('hidden');
+  } else {
+    preview.textContent = '';
+    preview.classList.add('hidden');
+  }
+}
+
 function openQuickWeightModal(workoutId, exerciseId) {
   const workout = getWorkout(workoutId);
   const ex = workout.exercises.find((e) => e.id === exerciseId);
   if (!ex) return;
+  const { weightMode, multiplier, barWeight } = getExerciseWeightMeta(ex);
   const lastLog = getLastExerciseLog(state.history, ex.id);
-  const lastWeight =
-    lastLog?.sets?.find((s) => s.weight !== '' && s.weight !== undefined)?.weight || '';
+  const lastSetWithW = lastLog?.sets?.find((s) => getSetNumericWeight(s) !== null);
+  const lastWeight = lastSetWithW ? formatWeight(getSetNumericWeight(lastSetWithW)) : '';
   const lastRepsList = (lastLog?.sets || [])
     .map((s) => String(s.reps ?? '').trim())
     .filter(Boolean);
@@ -1449,6 +1520,14 @@ function openQuickWeightModal(workoutId, exerciseId) {
       : `${ex.setsLabel} serie`
     : ex.repRange || '';
 
+  const weightLabel =
+    weightMode === 'barbell'
+      ? `Talerze na stronę (kg) · gryf ${formatWeight(barWeight)} kg`
+      : weightMode === 'pair'
+      ? 'Ciężar na stronę / hantlę (kg)'
+      : 'Ciężar (kg)';
+  const initialPreview = formatTotalPreviewText(lastWeight, ex);
+
   openModal(`
     <div class="modal-sheet">
       <div class="modal-header">
@@ -1460,21 +1539,26 @@ function openQuickWeightModal(workoutId, exerciseId) {
       </div>
       <form id="quick-weight-form" class="modal-body" data-workout-id="${escapeHtml(workout.id)}" data-exercise-id="${escapeHtml(ex.id)}">
         <div>
-          <label class="field-label" for="qw-weight">Ciężar (kg)</label>
+          <label class="field-label" for="qw-weight">${escapeHtml(weightLabel)}</label>
           <div class="stepper quick-weight-stepper">
             <button type="button" class="step-btn" data-action="modal-step-weight" data-delta="-1" aria-label="Zmniejsz ciężar">−</button>
             <input
               id="qw-weight"
               name="weight"
               type="text"
-              inputmode="text"
+              inputmode="decimal"
               class="step-input"
               value="${escapeHtml(lastWeight)}"
-              placeholder="np. 42,5"
+              placeholder="np. 15"
               autocomplete="off"
             >
             <button type="button" class="step-btn" data-action="modal-step-weight" data-delta="1" aria-label="Zwiększ ciężar">+</button>
           </div>
+          ${
+            multiplier > 1
+              ? `<div id="qw-total-preview" class="qw-total-preview ${initialPreview ? '' : 'hidden'}">${escapeHtml(initialPreview)}</div>`
+              : ''
+          }
         </div>
         <div>
           <label class="field-label" for="qw-reps">Powtórzenia / wynik (opcjonalnie)</label>
@@ -1673,6 +1757,21 @@ function openExerciseModal(workoutId, existingExercise = null) {
           <input type="checkbox" name="trackWeight" ${ex.trackWeight ? 'checked' : ''}>
           <span>Śledź ciężar (kg)</span>
         </label>
+
+        <div class="form-grid-2">
+          <div>
+            <label class="field-label" for="ex-f-weightmode">Sposób zapisu ciężaru</label>
+            <select id="ex-f-weightmode" name="weightMode" class="field-select">
+              <option value="total" ${(!ex.weightMode || ex.weightMode === 'total') ? 'selected' : ''}>Łączny (wyciąg / kettle / 1 szt.)</option>
+              <option value="pair" ${ex.weightMode === 'pair' ? 'selected' : ''}>Na stronę × 2 (hantle / maszyna)</option>
+              <option value="barbell" ${ex.weightMode === 'barbell' ? 'selected' : ''}>Sztanga (talerze × 2 + gryf)</option>
+            </select>
+          </div>
+          <div id="ex-f-barweight-wrap" class="${ex.weightMode === 'barbell' ? '' : 'hidden'}">
+            <label class="field-label" for="ex-f-barweight">Masa gryfu (kg)</label>
+            <input id="ex-f-barweight" name="barWeight" type="number" min="0" max="60" step="0.5" class="field-input" value="${escapeHtml(ex.weightMode === 'barbell' ? (ex.barWeight ?? 20) : 20)}">
+          </div>
+        </div>
       </form>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" data-action="close-modal">Anuluj</button>
@@ -1750,11 +1849,14 @@ function handleAction(action, target) {
       const exDraft = draft.exercises[exId];
       if (!exDraft) return;
       markDraftStarted(state.activeWorkoutId);
-      exDraft.sets = lastLog.sets.map((s) => ({
-        weight: s.weight ?? '',
-        reps: s.reps ?? '',
-        done: false
-      }));
+      exDraft.sets = lastLog.sets.map((s) => {
+        const w = getSetNumericWeight(s);
+        return {
+          weight: w !== null ? formatWeight(w) : '',
+          reps: s.reps ?? '',
+          done: false
+        };
+      });
       if (exDraft.sets.some((s) => s.weight !== '')) {
         exDraft.showWeight = true;
       }
@@ -1774,12 +1876,13 @@ function handleAction(action, target) {
       if (!exDraft || !exDraft.sets[idx]) return;
       markDraftStarted(state.activeWorkoutId);
       const step = Number(state.settings.weightStep) || 2.5;
-      let rawVal = exDraft.sets[idx].weight;
-      if (!String(rawVal ?? '').trim()) {
+      let current = parseNumber(exDraft.sets[idx].weight);
+      if (current === null) {
         const lastLog = getLastExerciseLog(state.history, exId);
-        rawVal = lastLog?.sets?.[idx]?.weight ?? '';
+        const lastW = getSetNumericWeight(lastLog?.sets?.[idx]);
+        current = lastW !== null ? lastW : 0;
       }
-      const formatted = stepWeightValue(rawVal, dir, step);
+      const formatted = formatWeight(Math.max(0, round2(current + dir * step)));
       exDraft.sets[idx].weight = formatted;
       persistDraft(state.activeWorkoutId);
       const input = elMain.querySelector(
@@ -1799,10 +1902,10 @@ function handleAction(action, target) {
       const exDraft = draft.exercises[exId];
       if (!exDraft || !exDraft.sets[idx]) return;
       markDraftStarted(state.activeWorkoutId);
-      let current = parseWeight(exDraft.sets[idx].reps);
+      let current = parseNumber(exDraft.sets[idx].reps);
       if (current === null) {
         const lastLog = getLastExerciseLog(state.history, exId);
-        const lastR = parseWeight(lastLog?.sets?.[idx]?.reps);
+        const lastR = parseNumber(lastLog?.sets?.[idx]?.reps);
         const fallback = getDefaultRepNumber(ex?.repRange) ?? 1;
         current = lastR !== null ? lastR : dir > 0 ? fallback - 1 : fallback + 1;
       }
@@ -1913,11 +2016,7 @@ function handleAction(action, target) {
         if (!exDraft) continue;
         const filledSets = exDraft.sets
           .filter((s) => s.done || s.weight !== '' || s.reps !== '')
-          .map((s) => ({
-            weight: String(s.weight ?? '').trim(),
-            reps: String(s.reps ?? '').trim(),
-            done: Boolean(s.done)
-          }));
+          .map((s) => buildSetRecord(s, ex));
         const hasNote = exDraft.note && exDraft.note.trim() !== '';
         if (filledSets.length > 0 || hasNote) {
           recordedExercises.push({
@@ -2052,10 +2151,17 @@ function handleAction(action, target) {
 
     case 'modal-step-weight': {
       const input = document.getElementById('qw-weight');
+      const form = document.getElementById('quick-weight-form');
       if (!input) return;
       const dir = Number(target.dataset.delta);
       const step = Number(state.settings.weightStep) || 2.5;
-      input.value = stepWeightValue(input.value, dir, step);
+      const current = parseNumber(input.value) ?? 0;
+      input.value = formatWeight(Math.max(0, round2(current + dir * step)));
+      if (form) {
+        const w = getWorkout(form.dataset.workoutId);
+        const ex = w.exercises.find((e) => e.id === form.dataset.exerciseId);
+        updateQuickWeightPreview(ex);
+      }
       break;
     }
 
@@ -2180,6 +2286,23 @@ elMain.addEventListener('change', (e) => {
   }
 });
 
+elModalRoot.addEventListener('input', (e) => {
+  if (e.target.id === 'qw-weight') {
+    const form = document.getElementById('quick-weight-form');
+    if (!form) return;
+    const w = getWorkout(form.dataset.workoutId);
+    const ex = w.exercises.find((item) => item.id === form.dataset.exerciseId);
+    updateQuickWeightPreview(ex);
+  }
+});
+
+elModalRoot.addEventListener('change', (e) => {
+  if (e.target.id === 'ex-f-weightmode') {
+    const wrap = document.getElementById('ex-f-barweight-wrap');
+    if (wrap) wrap.classList.toggle('hidden', e.target.value !== 'barbell');
+  }
+});
+
 // Form submit for Quick Weight and Add/Edit Exercise modals
 document.addEventListener('submit', (e) => {
   if (e.target.id === 'quick-weight-form') {
@@ -2247,7 +2370,14 @@ document.addEventListener('submit', (e) => {
     restSeconds: Math.max(0, Number(fd.get('restSeconds')) || 0),
     notes: String(fd.get('notes') || '').trim(),
     videoUrl: String(fd.get('videoUrl') || '').trim(),
-    trackWeight: form.elements.trackWeight.checked
+    trackWeight: form.elements.trackWeight.checked,
+    weightMode: ['total', 'pair', 'barbell'].includes(String(fd.get('weightMode')))
+      ? String(fd.get('weightMode'))
+      : 'total',
+    barWeight:
+      String(fd.get('weightMode')) === 'barbell'
+        ? Math.max(0, round2(Number(fd.get('barWeight')) || 0))
+        : 0
   };
 
   if (existingId) {

@@ -9,7 +9,7 @@ export const STANDARD_SECTIONS = [
 ];
 
 export const DEFAULT_PLAN = {
-  version: 1,
+  version: 2,
   warmupNote:
     '5–7 min rozgrzewki ogólnej (bieżnia / orbitrek / wioślarz / rower)',
   workouts: [
@@ -34,7 +34,9 @@ export const DEFAULT_PLAN = {
           restSeconds: 0,
           notes: 'spokojny ruch, pełny wydech w końcowej pozycji',
           videoUrl: '',
-          trackWeight: false
+          trackWeight: false,
+          weightMode: 'total',
+          barWeight: 0
         },
         {
           id: 'demo-a-1b',
@@ -53,7 +55,9 @@ export const DEFAULT_PLAN = {
           restSeconds: 60,
           notes: 'płynne przejścia w rytmie oddechu',
           videoUrl: '',
-          trackWeight: false
+          trackWeight: false,
+          weightMode: 'total',
+          barWeight: 0
         },
         {
           id: 'demo-a-2',
@@ -72,7 +76,9 @@ export const DEFAULT_PLAN = {
           restSeconds: 150,
           notes: 'kontrolowane zejście, stabilny tułów',
           videoUrl: '',
-          trackWeight: true
+          trackWeight: true,
+          weightMode: 'barbell',
+          barWeight: 20
         },
         {
           id: 'demo-a-3',
@@ -91,7 +97,9 @@ export const DEFAULT_PLAN = {
           restSeconds: 120,
           notes: 'ściągnięte łopatki, stopy stabilnie na podłodze',
           videoUrl: '',
-          trackWeight: true
+          trackWeight: true,
+          weightMode: 'barbell',
+          barWeight: 20
         },
         {
           id: 'demo-a-4',
@@ -110,7 +118,9 @@ export const DEFAULT_PLAN = {
           restSeconds: 90,
           notes: 'łokieć prowadzony blisko tułowia',
           videoUrl: '',
-          trackWeight: true
+          trackWeight: true,
+          weightMode: 'total',
+          barWeight: 0
         },
         {
           id: 'demo-a-5a',
@@ -129,7 +139,9 @@ export const DEFAULT_PLAN = {
           restSeconds: 30,
           notes: 'bez bujania tułowiem',
           videoUrl: '',
-          trackWeight: true
+          trackWeight: true,
+          weightMode: 'pair',
+          barWeight: 0
         },
         {
           id: 'demo-a-5b',
@@ -148,7 +160,9 @@ export const DEFAULT_PLAN = {
           restSeconds: 60,
           notes: 'napięty brzuch i pośladki',
           videoUrl: '',
-          trackWeight: false
+          trackWeight: false,
+          weightMode: 'total',
+          barWeight: 0
         }
       ]
     },
@@ -173,7 +187,9 @@ export const DEFAULT_PLAN = {
           restSeconds: 150,
           notes: 'ruch z biodra, sztanga blisko nóg',
           videoUrl: '',
-          trackWeight: true
+          trackWeight: true,
+          weightMode: 'barbell',
+          barWeight: 20
         },
         {
           id: 'demo-b-2',
@@ -192,7 +208,9 @@ export const DEFAULT_PLAN = {
           restSeconds: 120,
           notes: 'stabilny brzuch bez przeprostu w lędźwiach',
           videoUrl: '',
-          trackWeight: true
+          trackWeight: true,
+          weightMode: 'barbell',
+          barWeight: 20
         },
         {
           id: 'demo-b-3',
@@ -211,7 +229,9 @@ export const DEFAULT_PLAN = {
           restSeconds: 90,
           notes: 'płynna praca łopatki',
           videoUrl: '',
-          trackWeight: true
+          trackWeight: true,
+          weightMode: 'total',
+          barWeight: 0
         },
         {
           id: 'demo-b-4',
@@ -230,7 +250,9 @@ export const DEFAULT_PLAN = {
           restSeconds: 90,
           notes: 'kolano prowadzone w linii stopy',
           videoUrl: '',
-          trackWeight: true
+          trackWeight: true,
+          weightMode: 'total',
+          barWeight: 0
         }
       ]
     },
@@ -255,7 +277,9 @@ export const DEFAULT_PLAN = {
           restSeconds: 120,
           notes: 'pełny, kontrolowany zakres ruchu',
           videoUrl: '',
-          trackWeight: true
+          trackWeight: true,
+          weightMode: 'total',
+          barWeight: 0
         },
         {
           id: 'demo-c-2',
@@ -274,7 +298,9 @@ export const DEFAULT_PLAN = {
           restSeconds: 120,
           notes: 'ruch inicjowany z łopatki',
           videoUrl: '',
-          trackWeight: true
+          trackWeight: true,
+          weightMode: 'total',
+          barWeight: 0
         },
         {
           id: 'demo-c-3',
@@ -293,7 +319,9 @@ export const DEFAULT_PLAN = {
           restSeconds: 120,
           notes: 'nie odrywaj bioder od oparcia',
           videoUrl: '',
-          trackWeight: true
+          trackWeight: true,
+          weightMode: 'pair',
+          barWeight: 0
         }
       ]
     }
@@ -306,7 +334,7 @@ export function cloneDefaultPlan() {
 
 export function createEmptyPlan() {
   return {
-    version: 1,
+    version: 2,
     warmupNote: '',
     workouts: [
       { id: 'A', name: 'Trening A', exercises: [] },

@@ -35,6 +35,106 @@ function safeWrite(key, value) {
   }
 }
 
+export function round2(n) {
+  return Math.round(n * 100) / 100;
+}
+
+export function parseNumber(val) {
+  if (val === null || val === undefined) return null;
+  if (typeof val === 'number') return Number.isFinite(val) ? round2(val) : null;
+  const cleaned = String(val).trim().replace(',', '.').replace(/[^0-9.\-]/g, '');
+  if (cleaned === '' || cleaned === '-' || cleaned === '.') return null;
+  const num = Number.parseFloat(cleaned);
+  return Number.isFinite(num) ? round2(num) : null;
+}
+
+export function parseWeight(val) {
+  return parseNumber(val);
+}
+
+export function formatWeight(num) {
+  const n = typeof num === 'number' ? num : parseNumber(num);
+  if (n === null || !Number.isFinite(n)) return '';
+  return String(round2(n)).replace('.', ',');
+}
+
+export function getExerciseWeightMeta(exercise) {
+  const mode =
+    exercise?.weightMode === 'pair' || exercise?.weightMode === 'barbell'
+      ? exercise.weightMode
+      : 'total';
+  const multiplier = mode === 'pair' || mode === 'barbell' ? 2 : 1;
+  const barWeight =
+    mode === 'barbell' ? Math.max(0, round2(Number(exercise?.barWeight) || 0)) : 0;
+  return { weightMode: mode, multiplier, barWeight };
+}
+
+export function computeTotalWeight(weight, multiplier = 1, barWeight = 0) {
+  const w = typeof weight === 'number' ? weight : parseNumber(weight);
+  if (w === null || !Number.isFinite(w)) return null;
+  const mult = Number(multiplier) > 0 ? Number(multiplier) : 1;
+  const bar = Number(barWeight) > 0 ? Number(barWeight) : 0;
+  return round2(w * mult + bar);
+}
+
+export function buildSetRecord({ weight, reps, done }, exercise) {
+  const w = parseNumber(weight);
+  const { multiplier, barWeight } = getExerciseWeightMeta(exercise);
+  const totalWeight = computeTotalWeight(w, multiplier, barWeight);
+  return {
+    weight: w,
+    multiplier: w === null ? 1 : multiplier,
+    barWeight: w === null ? 0 : barWeight,
+    totalWeight,
+    reps: String(reps ?? '').trim(),
+    done: Boolean(done)
+  };
+}
+
+export function getSetNumericWeight(set) {
+  if (!set) return null;
+  return typeof set.weight === 'number' ? set.weight : parseNumber(set.weight);
+}
+
+export function getSetTotalWeight(set) {
+  if (!set) return null;
+  if (typeof set.totalWeight === 'number' && Number.isFinite(set.totalWeight)) {
+    return set.totalWeight;
+  }
+  return computeTotalWeight(
+    getSetNumericWeight(set),
+    Number(set.multiplier) || 1,
+    Number(set.barWeight) || 0
+  );
+}
+
+export function formatSetWeight(set, { includeTotal = false } = {}) {
+  const w = getSetNumericWeight(set);
+  if (w === null) return '';
+  const mult = Number(set?.multiplier) || 1;
+  const bar = Number(set?.barWeight) || 0;
+  const total = getSetTotalWeight(set);
+  if (mult > 1 && bar > 0) {
+    const base = `${mult}×${formatWeight(w)} + ${formatWeight(bar)} kg`;
+    return includeTotal && total !== null ? `${base} (${formatWeight(total)} kg)` : base;
+  }
+  if (mult > 1) {
+    const base = `${mult}×${formatWeight(w)} kg`;
+    return includeTotal && total !== null ? `${base} (${formatWeight(total)} kg)` : base;
+  }
+  return `${formatWeight(w)} kg`;
+}
+
+function hasSetContent(s) {
+  if (!s) return false;
+  const w = s.weight;
+  const r = s.reps;
+  return (
+    (w !== '' && w !== null && w !== undefined) ||
+    (r !== '' && r !== null && r !== undefined)
+  );
+}
+
 export function loadState() {
   const plan = safeRead(KEYS.plan, null);
   const history = safeRead(KEYS.history, []);
@@ -120,12 +220,7 @@ export function getLastExerciseLog(history, exerciseId) {
     if (!Array.isArray(session.exercises)) continue;
     const entry = session.exercises.find((e) => e.exerciseId === exerciseId);
     if (!entry || !Array.isArray(entry.sets)) continue;
-    const hasContent = entry.sets.some(
-      (s) =>
-        (s.weight !== '' && s.weight !== null && s.weight !== undefined) ||
-        (s.reps !== '' && s.reps !== null && s.reps !== undefined)
-    );
-    if (hasContent) {
+    if (entry.sets.some(hasSetContent)) {
       return {
         date: session.date,
         workoutId: session.workoutId,
@@ -144,11 +239,7 @@ export function getExerciseHistory(history, exerciseId) {
     if (!Array.isArray(session.exercises)) continue;
     const entry = session.exercises.find((e) => e.exerciseId === exerciseId);
     if (!entry || !Array.isArray(entry.sets)) continue;
-    const nonEmpty = entry.sets.filter(
-      (s) =>
-        (s.weight !== '' && s.weight !== null && s.weight !== undefined) ||
-        (s.reps !== '' && s.reps !== null && s.reps !== undefined)
-    );
+    const nonEmpty = entry.sets.filter(hasSetContent);
     if (nonEmpty.length === 0) continue;
     results.push({
       sessionId: session.id,
@@ -162,48 +253,10 @@ export function getExerciseHistory(history, exerciseId) {
   return results; // newest first
 }
 
-const MULT_WEIGHT_RE = /^(\d+)\s*([x×])\s*([0-9]+(?:[.,][0-9]+)?)$/i;
-
-export function parseWeight(val) {
-  if (val === null || val === undefined) return null;
-  const raw = String(val).trim();
-  const multMatch = raw.match(MULT_WEIGHT_RE);
-  if (multMatch) {
-    const count = Number.parseInt(multMatch[1], 10);
-    const perUnit = Number.parseFloat(multMatch[3].replace(',', '.'));
-    return Number.isFinite(count) && Number.isFinite(perUnit) ? count * perUnit : null;
-  }
-  const cleaned = raw.replace(',', '.').replace(/[^0-9.\-]/g, '');
-  if (cleaned === '' || cleaned === '-' || cleaned === '.') return null;
-  const num = Number.parseFloat(cleaned);
-  return Number.isFinite(num) ? num : null;
-}
-
-export function formatWeight(num) {
-  if (num === null || num === undefined || !Number.isFinite(num)) return '';
-  const rounded = Math.round(num * 100) / 100;
-  return String(rounded).replace('.', ',');
-}
-
-export function stepWeightValue(rawVal, dir, step) {
-  const raw = String(rawVal ?? '').trim();
-  const multMatch = raw.match(MULT_WEIGHT_RE);
-  if (multMatch) {
-    const count = multMatch[1];
-    const sep = multMatch[2];
-    const perUnit = Number.parseFloat(multMatch[3].replace(',', '.')) || 0;
-    const nextUnit = Math.max(0, Math.round((perUnit + dir * step) * 100) / 100);
-    return `${count}${sep}${formatWeight(nextUnit)}`;
-  }
-  const current = parseWeight(raw) ?? 0;
-  const nextVal = Math.max(0, Math.round((current + dir * step) * 100) / 100);
-  return formatWeight(nextVal);
-}
-
 export function exportAllData({ plan, history, settings }) {
   const payload = {
     app: 'ciezary',
-    schemaVersion: 1,
+    schemaVersion: 2,
     exportedAt: new Date().toISOString(),
     plan,
     history,
@@ -300,7 +353,6 @@ export function saveQuickExerciseLog(
   { workoutId, workoutName, exercise, weight, repsText, note },
   currentHistory
 ) {
-  const cleanWeight = String(weight ?? '').trim();
   const cleanReps = String(repsText ?? '').trim();
   const cleanNote = String(note ?? '').trim();
 
@@ -312,10 +364,10 @@ export function saveQuickExerciseLog(
       .filter(Boolean);
     sets =
       parts.length > 0
-        ? parts.map((r) => ({ weight: cleanWeight, reps: r, done: true }))
-        : [{ weight: cleanWeight, reps: '', done: true }];
+        ? parts.map((r) => buildSetRecord({ weight, reps: r, done: true }, exercise))
+        : [buildSetRecord({ weight, reps: '', done: true }, exercise)];
   } else {
-    sets = [{ weight: cleanWeight, reps: cleanReps, done: true }];
+    sets = [buildSetRecord({ weight, reps: cleanReps, done: true }, exercise)];
   }
 
   const entry = {
@@ -348,7 +400,6 @@ export function saveQuickExerciseLog(
       session.exercises.push(entry);
     }
     session.date = nowIso;
-    // Keep most recently updated session near top
     history.splice(existingIdx, 1);
     history.unshift(session);
   } else {

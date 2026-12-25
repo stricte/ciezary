@@ -25,7 +25,7 @@ Przycisk **„Importuj JSON”** akceptuje m.in. sam obiekt planu:
 ```json
 {
   "plan": {
-    "version": 1,
+    "version": 2,
     "warmupNote": "5–7 min rozgrzewki ogólnej",
     "workouts": [
       {
@@ -49,7 +49,9 @@ Przycisk **„Importuj JSON”** akceptuje m.in. sam obiekt planu:
             "restSeconds": 150,
             "notes": "",
             "videoUrl": "",
-            "trackWeight": true
+            "trackWeight": true,
+            "weightMode": "barbell",
+            "barWeight": 20
           }
         ]
       },

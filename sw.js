@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ciezary-cache-v5';
+const CACHE_NAME = 'ciezary-cache-v6';
 
 const APP_SHELL = [
   './',
