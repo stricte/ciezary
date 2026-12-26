@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ciezary-cache-v7';
+const CACHE_NAME = 'ciezary-cache-v8';
 
 const APP_SHELL = [
   './',
@@ -39,8 +39,8 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Network-first with cache fallback for same-origin GET requests so updates deploy cleanly
-// while the app stays fully usable offline in the gym.
+// Network-first with HTTP revalidation and cache fallback for same-origin GET requests
+// so updates deployed to GitHub Pages appear promptly while the app stays usable offline.
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
@@ -49,7 +49,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    fetch(request)
+    fetch(request, { cache: 'no-cache' })
       .then((response) => {
         if (response && response.status === 200 && response.type === 'basic') {
           const clone = response.clone();

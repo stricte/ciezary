@@ -2529,9 +2529,20 @@ elImportInput.addEventListener('change', () => {
       state.drafts = {};
       state.openNotes.clear();
       for (const w of state.plan.workouts) clearDraft(w.id);
+
+      const firstWorkoutId = state.plan.workouts[0]?.id || 'A';
+      if (!state.plan.workouts.some((w) => w.id === state.activeWorkoutId)) {
+        state.activeWorkoutId = firstWorkoutId;
+      }
+      if (!state.plan.workouts.some((w) => w.id === state.planWorkoutId)) {
+        state.planWorkoutId = firstWorkoutId;
+      }
+      state.tab = 'workout';
+
       restTimer.setSoundEnabled(state.settings.soundEnabled);
       applyTheme();
       render();
+      window.scrollTo({ top: 0 });
       showToast(
         imported.mode === 'plan-only'
           ? 'Zaimportowano plan (historia zachowana)!'
