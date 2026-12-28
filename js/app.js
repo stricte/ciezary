@@ -40,7 +40,8 @@ const ICONS = {
   down: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>`,
   edit: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>`,
   trash: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>`,
-  close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" width="18" height="18" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"></path></svg>`
+  close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" width="18" height="18" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"></path></svg>`,
+  info: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" width="13" height="13" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5"></path><circle cx="12" cy="7.6" r="0.6" fill="currentColor" stroke="none"></circle></svg>`
 };
 
 // ---------- App State ----------
@@ -53,6 +54,7 @@ const state = {
   progressExerciseId: '',
   expandedSessions: new Set(),
   openNotes: new Set(),
+  expandedSimpleNotes: new Set(),
   warmupExpanded: false,
   plan: loaded.plan,
   history: loaded.history,
@@ -135,6 +137,29 @@ function applyTheme() {
   if (meta) meta.setAttribute('content', theme === 'light' ? '#f4f5f7' : '#111315');
   document.getElementById('icon-theme-sun').classList.toggle('hidden', theme === 'light');
   document.getElementById('icon-theme-moon').classList.toggle('hidden', theme !== 'light');
+}
+
+function syncModeToggleUI() {
+  const btn = document.getElementById('btn-mode-toggle');
+  const iconLog = document.getElementById('icon-mode-log');
+  const iconSimple = document.getElementById('icon-mode-simple');
+  if (!btn || !iconLog || !iconSimple) return;
+  const isLog = state.settings.viewMode === 'log';
+  iconLog.classList.toggle('hidden', isLog);
+  iconSimple.classList.toggle('hidden', !isLog);
+  btn.classList.toggle('active-mode', isLog);
+  btn.title = isLog ? 'Przełącz na Ściągę' : 'Przełącz na Dziennik';
+  btn.setAttribute('aria-label', btn.title);
+}
+
+function formatPolishSets(label) {
+  const raw = String(label ?? '').trim();
+  if (!raw) return '';
+  const nums = raw.match(/\d+/g);
+  const last = nums ? Number.parseInt(nums[nums.length - 1], 10) : NaN;
+  if (raw === '1') return '1 seria';
+  if ([2, 3, 4].includes(last) && (last < 10 || last > 20)) return `${raw} serie`;
+  return `${raw} serii`;
 }
 
 function getWorkout(workoutId) {
@@ -323,6 +348,7 @@ function render() {
   document.querySelectorAll('.nav-tab').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === state.tab);
   });
+  syncModeToggleUI();
 
   if (elapsedInterval) {
     clearInterval(elapsedInterval);
@@ -418,32 +444,8 @@ function renderWorkoutTab() {
   }
 
   const isLogMode = state.settings.viewMode === 'log';
-  const modeBarHtml = `
-    <div class="mode-bar">
-      <span class="mode-bar-label">Widok</span>
-      <div class="seg-control" role="tablist" aria-label="Tryb widoku treningu">
-        <button
-          type="button"
-          role="tab"
-          aria-selected="${!isLogMode}"
-          class="seg-btn ${!isLogMode ? 'active' : ''}"
-          data-action="set-view-mode"
-          data-mode="simple"
-        >Ściąga</button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected="${isLogMode}"
-          class="seg-btn ${isLogMode ? 'active' : ''}"
-          data-action="set-view-mode"
-          data-mode="log"
-        >Dziennik</button>
-      </div>
-    </div>
-  `;
-
   if (!isLogMode) {
-    elMain.innerHTML = `${switcherHtml}${modeBarHtml}${renderSimpleWorkoutContent(workout)}`;
+    elMain.innerHTML = `${switcherHtml}${renderSimpleWorkoutContent(workout)}`;
     return;
   }
 
@@ -532,7 +534,7 @@ function renderWorkoutTab() {
     </div>
   `;
 
-  elMain.innerHTML = `${switcherHtml}${modeBarHtml}${warmupHtml}${sectionsHtml}${finishHtml}`;
+  elMain.innerHTML = `${switcherHtml}${warmupHtml}${sectionsHtml}${finishHtml}`;
 }
 
 function formatQuickWeightSummary(lastLog, trackWeight) {
@@ -558,61 +560,47 @@ function formatQuickWeightSummary(lastLog, trackWeight) {
     const sample = nonEmpty.find((s) => getSetNumericWeight(s) !== null);
     const w = getSetNumericWeight(sample);
     const mult = Number(sample.multiplier) || 1;
-    const bar = Number(sample.barWeight) || 0;
-    const total = getSetTotalWeight(sample);
-
-    if (mult > 1 && bar > 0) {
-      return {
-        primary: `${mult}×${formatWeight(w)} kg`,
-        secondary: reps.length > 0
-          ? `${reps.join(', ')} · ${formatWeight(total)} kg`
-          : `+${formatWeight(bar)} = ${formatWeight(total)} kg`,
-        date: formatShortDate(lastLog.date)
-      };
-    }
-    if (mult > 1) {
-      return {
-        primary: `${mult}×${formatWeight(w)} kg`,
-        secondary: reps.length > 0
-          ? `${reps.join(', ')} · ${formatWeight(total)} kg`
-          : `łącznie ${formatWeight(total)} kg`,
-        date: formatShortDate(lastLog.date)
-      };
-    }
     return {
-      primary: `${formatWeight(w)} kg`,
-      secondary: reps.length > 0 ? reps.join(', ') : '',
-      date: formatShortDate(lastLog.date)
+      primary: mult > 1 ? `${mult}×${formatWeight(w)} kg` : `${formatWeight(w)} kg`,
+      secondary: reps.length > 0 ? reps.join(', ') : ''
     };
   }
   if (uniqueKeys.length > 1) {
     return {
       primary: nonEmpty
         .map((s) => {
-          const wStr = formatSetWeight(s);
+          const w = getSetNumericWeight(s);
+          const mult = Number(s.multiplier) || 1;
+          const wStr = w !== null ? (mult > 1 ? `${mult}×${formatWeight(w)}` : formatWeight(w)) : '';
           const r = String(s.reps ?? '').trim();
           if (wStr && r) return `${wStr}×${r}`;
-          return wStr || r;
+          return wStr ? `${wStr} kg` : r;
         })
         .filter(Boolean)
         .join(' · '),
-      secondary: '',
-      date: formatShortDate(lastLog.date)
+      secondary: ''
     };
   }
   return {
     primary: reps.length > 0 ? (trackWeight ? `${reps.join(', ')} powt.` : reps.join(', ')) : '—',
-    secondary: '',
-    date: formatShortDate(lastLog.date)
+    secondary: ''
   };
 }
 
 function renderSimpleWorkoutContent(workout) {
   const warmupHtml = state.plan.warmupNote
     ? `
-      <div class="simple-warmup">
-        <span class="simple-warmup-label">Rozgrzewka:</span>
-        <span>${escapeHtml(state.plan.warmupNote)}</span>
+      <div class="simple-warmup-wrap ${state.warmupExpanded ? 'expanded' : ''}">
+        <button
+          type="button"
+          class="simple-warmup-btn"
+          data-action="toggle-warmup-expand"
+          aria-expanded="${state.warmupExpanded}"
+        >
+          <span class="simple-warmup-label">Rozgrzewka · 5–7 min</span>
+          <span class="warmup-chevron">${ICONS.chevron}</span>
+        </button>
+        ${state.warmupExpanded ? `<div class="simple-warmup-body">${escapeHtml(state.plan.warmupNote)}</div>` : ''}
       </div>
     `
     : '';
@@ -624,7 +612,7 @@ function renderSimpleWorkoutContent(workout) {
       <section class="workout-section simple-section">
         <div class="section-header">
           <h2 class="section-title">${escapeHtml(sec.name)}</h2>
-          ${sec.rir ? `<span class="section-rir">${escapeHtml(sec.rir)}</span>` : ''}
+          ${sec.rir ? `<span class="simple-section-rir">${escapeHtml(sec.rir)}</span>` : ''}
         </div>
         <div class="section-stack">
           ${sec.blocks
@@ -653,7 +641,7 @@ function renderSimpleGroupBlock(block) {
       ? 'Gigaset'
       : 'Superseria';
   const codes = block.items.map((i) => i.code).filter(Boolean).join(' + ');
-  const setsLabel = first.setsLabel || String(first.setsCount || '');
+  const setsText = formatPolishSets(first.setsLabel || String(first.setsCount || ''));
   const groupRestText = first.groupRestAfter || last.restText || '';
   const groupRestSeconds = first.groupRestSeconds || last.restSeconds || 0;
 
@@ -671,7 +659,7 @@ function renderSimpleGroupBlock(block) {
           <div class="group-connector-rest">
             <button
               type="button"
-              class="rest-pill"
+              class="simple-rest-btn"
               data-action="start-timer"
               data-seconds="${ex.restSeconds}"
               data-label="${escapeHtml(ex.restText)}"
@@ -685,22 +673,22 @@ function renderSimpleGroupBlock(block) {
     .join('');
 
   return `
-    <div class="group-card">
-      <div class="group-header">
+    <div class="group-card simple-group-card">
+      <div class="group-header simple-group-header">
         <span class="group-label">${escapeHtml(typeLabel)}${codes ? ` · ${escapeHtml(codes)}` : ''}</span>
-        ${setsLabel ? `<span class="group-sets-tag">${escapeHtml(setsLabel)} serii</span>` : ''}
+        ${setsText ? `<span class="simple-group-sets">${escapeHtml(setsText)}</span>` : ''}
       </div>
       <div class="group-items">${itemsHtml}</div>
       ${
         groupRestText
           ? `
-        <div class="group-footer-rest">
+        <div class="group-footer-rest simple-group-footer">
           <span class="group-footer-text">Po serii:</span>
           ${
             groupRestSeconds > 0
               ? `<button
                   type="button"
-                  class="rest-pill"
+                  class="simple-rest-btn"
                   data-action="start-timer"
                   data-seconds="${groupRestSeconds}"
                   data-label="${escapeHtml(`${typeLabel} ${codes}`)}"
@@ -718,14 +706,21 @@ function renderSimpleGroupBlock(block) {
 function renderSimpleExerciseInner(ex, { inGroup = false, isLastInGroup = false } = {}) {
   const lastLog = getLastExerciseLog(state.history, ex.id);
   const summary = formatQuickWeightSummary(lastLog, ex.trackWeight);
-  const targetStr = ex.setsLabel
+  const targetStr = inGroup
+    ? ex.repRange || ''
+    : ex.setsLabel
     ? ex.repRange
       ? `${ex.setsLabel} × ${ex.repRange}`
-      : `${ex.setsLabel} serie`
+      : formatPolishSets(ex.setsLabel)
     : ex.repRange || '';
   const showHeaderRest = !inGroup && ex.restText && ex.restSeconds > 0;
   const safeVideo =
     ex.videoUrl && /^https?:\/\//i.test(ex.videoUrl.trim()) ? ex.videoUrl.trim() : '';
+
+  const planNote = (ex.notes || '').trim();
+  const userNote = (lastLog?.note || '').trim();
+  const hasNotes = Boolean(planNote || userNote);
+  const noteOpen = hasNotes && state.expandedSimpleNotes.has(ex.id);
 
   const weightControlHtml = summary
     ? `
@@ -736,11 +731,8 @@ function renderSimpleExerciseInner(ex, { inGroup = false, isLastInGroup = false 
         data-exercise-id="${escapeHtml(ex.id)}"
         title="Zmień ostatni ciężar / wynik"
       >
-        <span class="simple-weight-text">
-          <span class="simple-weight-main">${escapeHtml(summary.primary)}</span>
-          ${summary.secondary ? `<span class="simple-weight-sub">${escapeHtml(summary.secondary)}</span>` : ''}
-        </span>
-        <span class="simple-weight-edit" aria-hidden="true">${ICONS.edit}</span>
+        <span class="simple-weight-main">${escapeHtml(summary.primary)}</span>
+        ${summary.secondary ? `<span class="simple-weight-sub">${escapeHtml(summary.secondary)}</span>` : ''}
       </button>
     `
     : ex.trackWeight
@@ -750,23 +742,53 @@ function renderSimpleExerciseInner(ex, { inGroup = false, isLastInGroup = false 
         class="simple-weight-btn empty"
         data-action="open-quick-weight"
         data-exercise-id="${escapeHtml(ex.id)}"
-      >+ ciężar</button>
+      >+ kg</button>
     `
-    : `
-      <button
+    : '';
+
+  const restHtml = showHeaderRest
+    ? `<button
         type="button"
-        class="simple-edit-btn"
-        data-action="open-quick-weight"
+        class="simple-rest-btn"
+        data-action="start-timer"
+        data-seconds="${ex.restSeconds}"
+        data-label="${escapeHtml(ex.name)}"
+      >${ICONS.clock} ${escapeHtml(ex.restText)}</button>`
+    : !inGroup && ex.restText
+    ? `<span class="simple-rest-static">${ICONS.clock} ${escapeHtml(ex.restText)}</span>`
+    : inGroup && !isLastInGroup && ex.restText && !ex.restSeconds
+    ? `<span class="simple-rest-static">${escapeHtml(ex.restText)}</span>`
+    : '';
+
+  const infoBtnHtml = hasNotes
+    ? `<button
+        type="button"
+        class="simple-info-btn ${noteOpen ? 'active' : ''}"
+        data-action="toggle-simple-note"
         data-exercise-id="${escapeHtml(ex.id)}"
-        aria-label="Zapisz wynik dla ${escapeHtml(ex.name)}"
-        title="Zapisz wynik / notatkę"
-      >${ICONS.edit}</button>
-    `;
+        aria-expanded="${noteOpen}"
+        aria-label="${noteOpen ? 'Ukryj uwagi' : 'Pokaż uwagi'}"
+      >${ICONS.info}<span>Uwagi</span></button>`
+    : '';
+
+  const metaParts = [];
+  if (targetStr) metaParts.push(`<span class="simple-target">${escapeHtml(targetStr)}</span>`);
+  if (restHtml) metaParts.push(restHtml);
+  if (infoBtnHtml) metaParts.push(infoBtnHtml);
+
+  const notesDrawerHtml = noteOpen
+    ? `
+      <div class="simple-notes-drawer">
+        ${planNote ? `<p class="simple-note-plan">${escapeHtml(planNote)}</p>` : ''}
+        ${userNote ? `<p class="simple-note-user">Notatka: ${escapeHtml(userNote)}</p>` : ''}
+      </div>
+    `
+    : '';
 
   return `
     <div class="simple-ex-row">
       <div class="ex-title-wrap">
-        ${ex.code ? `<span class="ex-code">${escapeHtml(ex.code)}</span>` : ''}
+        ${ex.code ? `<span class="ex-code simple-ex-code">${escapeHtml(ex.code)}</span>` : ''}
         <div class="ex-name-block">
           <div class="simple-ex-top">
             <h3 class="ex-name">${escapeHtml(ex.name)}${
@@ -776,34 +798,8 @@ function renderSimpleExerciseInner(ex, { inGroup = false, isLastInGroup = false 
             }</h3>
             ${weightControlHtml}
           </div>
-          <div class="simple-metrics-row">
-            ${targetStr ? `<span class="simple-target">${escapeHtml(targetStr)}</span>` : ''}
-            ${
-              showHeaderRest
-                ? `<button
-                    type="button"
-                    class="rest-pill"
-                    data-action="start-timer"
-                    data-seconds="${ex.restSeconds}"
-                    data-label="${escapeHtml(ex.name)}"
-                  >${ICONS.clock} ${escapeHtml(ex.restText)}</button>`
-                : !inGroup && ex.restText
-                ? `<span class="rest-pill muted">${ICONS.clock} ${escapeHtml(ex.restText)}</span>`
-                : ''
-            }
-            ${
-              inGroup && !isLastInGroup && ex.restText && !ex.restSeconds
-                ? `<span class="target-badge">${escapeHtml(ex.restText)}</span>`
-                : ''
-            }
-            ${
-              summary?.date
-                ? `<span class="simple-last-date">ost. ${escapeHtml(summary.date)}</span>`
-                : ''
-            }
-          </div>
-          ${ex.notes ? `<p class="ex-cue">${escapeHtml(ex.notes)}</p>` : ''}
-          ${lastLog?.note ? `<div class="simple-note-chip">Notatka: ${escapeHtml(lastLog.note)}</div>` : ''}
+          ${metaParts.length > 0 ? `<div class="simple-metrics-row">${metaParts.join('')}</div>` : ''}
+          ${notesDrawerHtml}
         </div>
       </div>
     </div>
@@ -2063,6 +2059,17 @@ function handleAction(action, target) {
       break;
     }
 
+    case 'toggle-simple-note': {
+      const exId = target.dataset.exerciseId;
+      if (state.expandedSimpleNotes.has(exId)) {
+        state.expandedSimpleNotes.delete(exId);
+      } else {
+        state.expandedSimpleNotes.add(exId);
+      }
+      renderWorkoutTab();
+      break;
+    }
+
     case 'toggle-ex-note': {
       const exId = target.dataset.exerciseId;
       if (state.openNotes.has(exId)) {
@@ -2498,6 +2505,16 @@ document.addEventListener('submit', (e) => {
 });
 
 // Header buttons
+document.getElementById('btn-mode-toggle').addEventListener('click', () => {
+  const nextMode = state.settings.viewMode === 'log' ? 'simple' : 'log';
+  state.settings.viewMode = nextMode;
+  saveSettings(state.settings);
+  if (state.tab !== 'workout') {
+    state.tab = 'workout';
+  }
+  render();
+  showToast(nextMode === 'log' ? 'Widok: Dziennik' : 'Widok: Ściąga');
+});
 document.getElementById('btn-quick-timer').addEventListener('click', openQuickTimerModal);
 document.getElementById('btn-theme-toggle').addEventListener('click', () => {
   state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark';
