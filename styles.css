@@ -448,7 +448,7 @@ a {
 /* Grouped Superset / Circuit Card */
 .group-card {
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--accent-border);
   border-radius: var(--radius-lg);
   overflow: hidden;
 }
@@ -459,7 +459,7 @@ a {
   justify-content: space-between;
   gap: 8px;
   padding: 8px 13px;
-  background: var(--surface-2);
+  background: var(--accent-soft);
   border-bottom: 1px solid var(--border);
 }
 
@@ -468,13 +468,13 @@ a {
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.07em;
-  color: var(--text-secondary);
+  color: var(--accent);
 }
 
 .group-sets-tag {
   font-size: 11px;
   font-weight: 700;
-  color: var(--accent);
+  color: var(--text-secondary);
   font-family: var(--font-mono);
 }
 
