@@ -49,6 +49,17 @@ export function HistoryTab({
     return Array.from(map.values());
   }, [plan]);
 
+  const progressItems = useMemo(
+    () =>
+      trackedExercises
+        .map((item) => ({
+          ...item,
+          entries: getExerciseHistory(history, item.exercise.id),
+        }))
+        .filter((item) => item.entries.length > 0),
+    [trackedExercises, history]
+  );
+
   const confirmDelete = (session: WorkoutSession) => {
     Alert.alert(
       'Usunąć wpis treningu?',
@@ -234,21 +245,23 @@ export function HistoryTab({
               );
             })
           )
-        ) : trackedExercises.length === 0 ? (
+        ) : progressItems.length === 0 ? (
           <View
             style={[
               styles.emptyCard,
               { backgroundColor: theme.surface, borderColor: theme.border },
             ]}
           >
+            <Ionicons name="trending-up-outline" size={32} color={theme.textMuted} />
             <Text style={[styles.emptyTitle, { color: theme.text }]}>
-              Brak ćwiczeń w planie
+              Brak zapisanych wyników
+            </Text>
+            <Text style={[styles.emptyDesc, { color: theme.textMuted }]}>
+              Zapisz ciężar w widoku ćwiczenia lub zakończ trening, aby śledzić postęp i rekordy.
             </Text>
           </View>
         ) : (
-          trackedExercises.map(({ exercise, workoutName }) => {
-            const entries = getExerciseHistory(history, exercise.id);
-            if (entries.length === 0) return null;
+          progressItems.map(({ exercise, workoutName, entries }) => {
             let bestTotal: number | null = null;
             let bestLabel = '';
             for (const entry of entries) {
