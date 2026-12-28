@@ -1401,7 +1401,7 @@ function renderPlanTab() {
         <button type="button" class="btn btn-secondary btn-sm" data-action="reset-default-plan">Przywróć przykładowy</button>
         <button type="button" class="btn btn-danger btn-sm" data-action="clear-plan-empty">Wyczyść plan</button>
       </div>
-      <p class="helper-text" style="margin-top:-6px">Import JSON akceptuje zarówno pełną kopię (plan + historia), jak i sam plan (wtedy historia zostaje). Czyszczenie planu nie usuwa historii treningów.</p>
+      <p class="helper-text" style="margin-top:-6px">Import JSON akceptuje zarówno pełną kopię (plan + historia), jak i sam plan (wtedy historia zostaje). Czyszczenie planu nie usuwa historii treningów. <a href="./polityka-prywatnosci/" style="color:var(--accent)">Polityka prywatności</a></p>
     </div>
   `;
 

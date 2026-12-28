@@ -1,0 +1,21 @@
+# Dependencies & build
+node_modules/
+dist/
+
+# Expo
+.expo/
+
+# Keystores & secrets
+*.keystore
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Env & editor
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
