@@ -2,7 +2,7 @@
 
 Lekka, mobilna ściąga na siłownię działająca **w 100% lokalnie i offline** (bez backendu, logowania i chmury).
 
-**Adres aplikacji:** [https://stricte.github.io/ciezary/](https://stricte.github.io/ciezary/)
+**Adres aplikacji:** [https://ciezary.softica.pl/](https://ciezary.softica.pl/) · **Polityka prywatności:** [https://ciezary.softica.pl/polityka-prywatnosci](https://ciezary.softica.pl/polityka-prywatnosci)
 
 ## Funkcje
 
@@ -69,4 +69,9 @@ Przycisk **„Importuj JSON”** akceptuje m.in. sam obiekt planu:
 
 ## Przechowywanie danych
 
-Wszystkie dane (plan, bieżący szkic treningu, historia i ustawienia) zapisują się wyłącznie w pamięci `localStorage` Twojej przeglądarki na telefonie. Dzięki *Service Workerowi* aplikacja działa również bez zasięgu na siłowni.
+Wszystkie dane (plan, bieżący szkic treningu, historia i ustawienia) zapisują się wyłącznie w pamięci `localStorage` Twojej przeglądarki na telefonie (lub SQLite w aplikacji Android). Dzięki *Service Workerowi* aplikacja działa również bez zasięgu na siłowni.
+
+## Wdrożenie (Cloudflare) i aplikacja Android
+
+- **Web + polityka prywatności (`/polityka-prywatnosci`) + domena `ciezary.softica.pl`:** Cloudflare Workers + Static Assets (`cloudflare.config.ts`, `worker/index.ts`). Wdrożenie ręczne przez GitHub Actions (**Actions → `Deploy to Cloudflare`**) lub lokalnie `npm run cf:build && npx cf deploy --prebuilt --mode production`. Wymagane sekrety: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
+- **Android / Google Play (`mobile/`):** aplikacja Expo / React Native + SQLite (`pl.softica.ciezary`). Instrukcja budowania `.apk` / `.aab` i teksty do Google Play Console znajdują się w [`mobile/RELEASE.md`](mobile/RELEASE.md).

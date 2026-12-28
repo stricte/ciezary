@@ -103,10 +103,22 @@ Aplikacja ma wyłącznie charakter pomocniczy do organizacji własnego planu tre
 
 ---
 
-## 4. Hosting domeny `ciezary.softica.pl` (Polityka prywatności)
+## 4. Wdrożenie wersji Web, polityki prywatności i domeny `ciezary.softica.pl` na Cloudflare
 
-Strona polityki prywatności jest gotowa w katalogu repozytorium: `polityka-prywatnosci/index.html`.
-Aby adres `https://ciezary.softica.pl/polityka-prywatnosci` działał poprawnie:
-1. Podłącz subdomenę `ciezary.softica.pl` do hostingu (np. GitHub Pages z wpisem CNAME `stricte.github.io` lub Cloudflare Pages / Worker analogicznie do `mototeoria.softica.pl`).
-2. Upewnij się, że wymuszony jest HTTPS oraz że `/polityka-prywatnosci` zwraca `polityka-prywatnosci/index.html` ze statusem HTTP `200`.
-3. Otwórz `https://ciezary.softica.pl/polityka-prywatnosci` w przeglądarce przed zgłoszeniem aplikacji w Google Play Console.
+Wersja webowa oraz polityka prywatności (`/polityka-prywatnosci`, serwowana bezpośrednio z Workera w `worker/index.ts` i `worker/privacy-policy.ts`) są skonfigurowane pod **Cloudflare Workers + Static Assets** (`cloudflare.config.ts`, `domains: ["ciezary.softica.pl"]`).
+
+### Jednorazowa konfiguracja sekretów GitHub
+W repozytorium **Settings → Secrets and variables → Actions → New repository secret** dodaj:
+
+| Nazwa sekretu | Wartość |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | Token API Cloudflare z uprawnieniami do Workers (Deploy / Routes / Custom Domains dla strefy `softica.pl`) |
+| `CLOUDFLARE_ACCOUNT_ID` | ID konta Cloudflare |
+
+### Wdrożenie przez GitHub Actions
+1. Wejdź w **Actions → `Deploy to Cloudflare` → Run workflow**.
+2. Opcjonalnie zaznacz `dry_run: true`, aby najpierw zweryfikować build bez publikacji.
+3. Uruchom z `dry_run: false` — Cloudflare automatycznie wystawi Worker `ciezary`, podepnie domenę **`ciezary.softica.pl`** (HTTPS) i udostępni:
+   - `https://ciezary.softica.pl/` — aplikacja webowa (PWA offline),
+   - `https://ciezary.softica.pl/polityka-prywatnosci` — polityka prywatności z nagłówkami bezpieczeństwa i CSP.
+4. Sprawdź oba adresy w przeglądarce przed zgłoszeniem aplikacji w Google Play Console.

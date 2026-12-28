@@ -1,4 +1,6 @@
-<!doctype html>
+export const PRIVACY_POLICY_UPDATED_AT = "28 grudnia 2026";
+
+export const PRIVACY_POLICY_HTML = `<!doctype html>
 <html lang="pl">
   <head>
     <meta charset="utf-8" />
@@ -111,7 +113,7 @@
       <h1>Polityka prywatności</h1>
       <p class="meta">
         Dotyczy aplikacji mobilnej Android <strong>Ciężary</strong> (<code>pl.softica.ciezary</code>)
-        oraz wersji webowej <code>ciezary.softica.pl</code>. Ostatnia aktualizacja: 28 grudnia 2026.
+        oraz wersji webowej <code>ciezary.softica.pl</code>. Ostatnia aktualizacja: ${PRIVACY_POLICY_UPDATED_AT}.
       </p>
 
       <h2>1. Brak zbierania danych osobowych</h2>
@@ -134,13 +136,20 @@
       <p>
         Dane te nie są przesyłane na serwery twórcy aplikacji. Możesz je w dowolnym momencie
         wyeksportować do pliku JSON (kopia zapasowa), wyczyścić w ustawieniach aplikacji lub trwale
-        usunąć poprzez odinstalowanie aplikacji / wyczyszczenie danych przeglądarki.
+        usunąć poprzez odinstalowanie aplikacji albo wyczyszczenie danych przeglądarki.
       </p>
 
       <h2>3. Połączenia sieciowe i podmioty trzecie</h2>
       <ul>
         <li>
-          <strong>Linki do materiałów wideo:</strong> jeśli samodzielnie dodasz do ćwiczenia zewnętrzny
+          <strong>Cloudflare (hosting wersji webowej):</strong> wersja webowa jest udostępniana przez
+          szyfrowane połączenie HTTPS z domeny <code>ciezary.softica.pl</code> (infrastruktura Cloudflare).
+          W ramach standardowej komunikacji internetowej (HTTP/CDN) Cloudflare technicznie przetwarza
+          adres IP urządzenia oraz podstawowe nagłówki żądania w celu dostarczenia plików aplikacji
+          i ochrony przed nadużyciami.
+        </li>
+        <li>
+          <strong>Zewnętrzne linki wideo:</strong> jeśli samodzielnie dodasz do ćwiczenia zewnętrzny
           link (np. do filmu z techniką na YouTube), aplikacja otworzy go dopiero po Twoim kliknięciu
           w domyślnej przeglądarce lub aplikacji systemowej. Obowiązuje wówczas polityka prywatności
           danego serwisu.
@@ -176,8 +185,9 @@
 
       <footer>
         <span>Ciężary (<code>pl.softica.ciezary</code>)</span>
-        <a href="../">Wróć do aplikacji webowej</a>
+        <a href="/">Wróć do aplikacji webowej</a>
       </footer>
     </main>
   </body>
 </html>
+`;
