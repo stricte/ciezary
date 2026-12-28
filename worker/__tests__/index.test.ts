@@ -32,6 +32,8 @@ describe("Worker /polityka-prywatnosci", () => {
       expect(html).toContain("Android Vitals");
       expect(html).toContain("SQLite");
       expect(html).toContain("localStorage");
+      expect(html).toContain("mailto:info@softica.pl");
+      expect(html).not.toContain("github.com/stricte/ciezary");
     }
 
     expect(env.ASSETS.fetch).not.toHaveBeenCalled();

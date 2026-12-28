@@ -172,11 +172,7 @@ export const PRIVACY_POLICY_HTML = `<!doctype html>
       <h2>5. Kontakt i zmiany polityki</h2>
       <p>
         W sprawach dotyczących prywatności lub zgłoszeń błędów w aplikacji możesz skontaktować się
-        z twórcą poprzez adres kontaktowy podany na karcie aplikacji w sklepie Google Play lub
-        w repozytorium projektu:
-        <a href="https://github.com/stricte/ciezary" rel="noopener noreferrer" target="_blank">
-          github.com/stricte/ciezary
-        </a>.
+        pod adresem <a href="mailto:info@softica.pl">info@softica.pl</a>.
       </p>
       <p>
         W przypadku istotnych zmian w sposobie działania aplikacji niniejsza polityka zostanie
