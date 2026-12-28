@@ -7,6 +7,8 @@ const KEYS = {
   settings: 'ciezary_v1_settings'
 };
 
+export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
+
 export const DEFAULT_SETTINGS = {
   theme: 'dark',
   weightStep: 2.5,
@@ -149,13 +151,88 @@ export function loadState() {
   };
 }
 
-function isValidPlan(plan) {
-  return (
-    plan &&
-    typeof plan === 'object' &&
-    Array.isArray(plan.workouts) &&
-    plan.workouts.length > 0
+export function isValidPlan(plan) {
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return false;
+  if (!Array.isArray(plan.workouts) || plan.workouts.length === 0) return false;
+  return plan.workouts.every(
+    (w) =>
+      w &&
+      typeof w === 'object' &&
+      !Array.isArray(w) &&
+      typeof w.id === 'string' &&
+      w.id.trim().length > 0 &&
+      Array.isArray(w.exercises)
   );
+}
+
+export function normalizeSettings(input) {
+  const src = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  const theme = src.theme === 'light' ? 'light' : 'dark';
+  const viewMode = src.viewMode === 'log' ? 'log' : 'simple';
+  const rawStep = Number(src.weightStep);
+  const weightStep =
+    Number.isFinite(rawStep) && rawStep > 0 && rawStep <= 50
+      ? round2(rawStep)
+      : DEFAULT_SETTINGS.weightStep;
+  return {
+    theme,
+    weightStep,
+    autoStartTimer:
+      typeof src.autoStartTimer === 'boolean'
+        ? src.autoStartTimer
+        : DEFAULT_SETTINGS.autoStartTimer,
+    soundEnabled:
+      typeof src.soundEnabled === 'boolean'
+        ? src.soundEnabled
+        : DEFAULT_SETTINGS.soundEnabled,
+    viewMode
+  };
+}
+
+export function sanitizeImportedHistory(rawHistory) {
+  if (!Array.isArray(rawHistory)) return [];
+  const sanitized = [];
+  for (const item of rawHistory) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    if (typeof item.id !== 'string' || item.id.trim().length === 0) continue;
+
+    const rawExercises = Array.isArray(item.exercises) ? item.exercises : [];
+    const exercises = rawExercises
+      .filter(
+        (ex) =>
+          Boolean(ex) &&
+          typeof ex === 'object' &&
+          !Array.isArray(ex) &&
+          Array.isArray(ex.sets)
+      )
+      .map((ex) => ({
+        exerciseId: typeof ex.exerciseId === 'string' ? ex.exerciseId : '',
+        code: typeof ex.code === 'string' ? ex.code : '',
+        name: typeof ex.name === 'string' ? ex.name : '',
+        sets: ex.sets,
+        note: typeof ex.note === 'string' ? ex.note : ''
+      }));
+
+    const durationRaw =
+      typeof item.durationMinutes === 'number' && Number.isFinite(item.durationMinutes)
+        ? item.durationMinutes
+        : null;
+
+    const session = {
+      id: item.id,
+      workoutId: typeof item.workoutId === 'string' ? item.workoutId : '',
+      workoutName: typeof item.workoutName === 'string' ? item.workoutName : '',
+      date: typeof item.date === 'string' ? item.date : '',
+      durationMinutes: durationRaw,
+      note: typeof item.note === 'string' ? item.note : '',
+      exercises
+    };
+    if (item.quickMode === true) {
+      session.quickMode = true;
+    }
+    sanitized.push(session);
+  }
+  return sanitized;
 }
 
 export function savePlan(plan) {
@@ -253,23 +330,33 @@ export function getExerciseHistory(history, exerciseId) {
   return results; // newest first
 }
 
-export function exportAllData({ plan, history, settings }) {
+export function buildExportPayload({ plan, history, settings }) {
+  const now = new Date();
   const payload = {
     app: 'ciezary',
     schemaVersion: 2,
-    exportedAt: new Date().toISOString(),
+    exportedAt: now.toISOString(),
     plan,
     history,
     settings
   };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+  const stamp = now.toISOString().slice(0, 10);
+  return {
+    filename: `ciezary-kopia-${stamp}.json`,
+    json: JSON.stringify(payload, null, 2),
+    payload
+  };
+}
+
+export function exportAllData({ plan, history, settings }) {
+  const { filename, json } = buildExportPayload({ plan, history, settings });
+  const blob = new Blob([json], {
     type: 'application/json'
   });
   const url = URL.createObjectURL(blob);
-  const stamp = new Date().toISOString().slice(0, 10);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `ciezary-kopia-${stamp}.json`;
+  link.download = filename;
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -277,13 +364,16 @@ export function exportAllData({ plan, history, settings }) {
 }
 
 export function importAllData(jsonString, fallback = {}) {
+  if (typeof jsonString !== 'string' || jsonString.length > MAX_IMPORT_FILE_BYTES) {
+    throw new Error('Plik jest zbyt duży (maks. 5 MB).');
+  }
   let data;
   try {
     data = JSON.parse(jsonString);
   } catch {
     throw new Error('Plik nie jest poprawnym formatem JSON.');
   }
-  if (!data || typeof data !== 'object') {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
     throw new Error('Nieprawidłowa struktura pliku JSON.');
   }
 
@@ -296,19 +386,20 @@ export function importAllData(jsonString, fallback = {}) {
   const hasHistory = Array.isArray(data.history);
   if (hasHistory) {
     const baseSettings =
-      fallback.settings && typeof fallback.settings === 'object'
-        ? fallback.settings
-        : { ...DEFAULT_SETTINGS, ...(safeRead(KEYS.settings, {}) || {}) };
+      fallback.settings && typeof fallback.settings === 'object' && !Array.isArray(fallback.settings)
+        ? normalizeSettings(fallback.settings)
+        : normalizeSettings(safeRead(KEYS.settings, {}));
     const nextSettings =
-      data.settings && typeof data.settings === 'object'
-        ? { ...DEFAULT_SETTINGS, ...data.settings }
-        : { ...DEFAULT_SETTINGS, ...baseSettings };
+      data.settings && typeof data.settings === 'object' && !Array.isArray(data.settings)
+        ? normalizeSettings({ ...baseSettings, ...data.settings })
+        : baseSettings;
+    const cleanHistory = sanitizeImportedHistory(data.history);
     savePlan(candidatePlan);
-    saveHistory(data.history);
+    saveHistory(cleanHistory);
     saveSettings(nextSettings);
     return {
       plan: candidatePlan,
-      history: data.history,
+      history: cleanHistory,
       settings: nextSettings,
       mode: 'full'
     };
@@ -316,13 +407,14 @@ export function importAllData(jsonString, fallback = {}) {
 
   // Plan-only import: preserve existing history and settings
   savePlan(candidatePlan);
+  const preservedSettings =
+    fallback.settings && typeof fallback.settings === 'object' && !Array.isArray(fallback.settings)
+      ? normalizeSettings(fallback.settings)
+      : normalizeSettings(safeRead(KEYS.settings, {}));
   return {
     plan: candidatePlan,
     history: Array.isArray(fallback.history) ? fallback.history : safeRead(KEYS.history, []),
-    settings:
-      fallback.settings && typeof fallback.settings === 'object'
-        ? fallback.settings
-        : { ...DEFAULT_SETTINGS, ...(safeRead(KEYS.settings, {}) || {}) },
+    settings: preservedSettings,
     mode: 'plan-only'
   };
 }

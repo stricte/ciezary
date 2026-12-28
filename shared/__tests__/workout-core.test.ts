@@ -9,10 +9,16 @@ import {
   formatPolishSets,
   formatQuickWeightSummary,
   formatSetWeight,
+  getExerciseHistory,
+  getLastExerciseLog,
+  getSetTotalWeight,
   groupWorkoutBySections,
+  MAX_IMPORT_FILE_BYTES,
   parseAndValidateImportJson,
   sanitizeExternalUrl,
+  type AppSettings,
   type PlanExercise,
+  type WorkoutSession,
 } from '../index';
 
 const barbellExercise: PlanExercise = {
@@ -43,6 +49,60 @@ const pairExercise: PlanExercise = {
   weightMode: 'pair',
   barWeight: 0,
 };
+
+function makeRichHistory(): WorkoutSession[] {
+  return [
+    {
+      id: 'ses-newest',
+      workoutId: 'A',
+      workoutName: 'Trening A — Siła',
+      date: '2026-12-28T18:30:00.000Z',
+      durationMinutes: 55,
+      note: 'Świetne tempo, łokcie stabilnie.',
+      quickMode: true,
+      exercises: [
+        {
+          exerciseId: 'demo-a-2',
+          code: '2',
+          name: 'Przysiad ze sztangą',
+          sets: [
+            { weight: 30, multiplier: 2, barWeight: 20, totalWeight: 80, reps: '8', done: true },
+            { weight: 30, multiplier: 2, barWeight: 20, totalWeight: 80, reps: '7', done: true },
+          ],
+          note: 'głęboko i równo',
+        },
+        {
+          exerciseId: 'demo-a-5a',
+          code: '5A',
+          name: 'Uginanie ramion z hantlami',
+          sets: [
+            { weight: 12.5, multiplier: 2, barWeight: 0, totalWeight: 25, reps: '12', done: true },
+          ],
+          note: '',
+        },
+      ],
+    },
+    {
+      id: 'ses-older',
+      workoutId: 'B',
+      workoutName: 'Trening B — Grzbiet',
+      date: '2026-12-24T16:00:00.000Z',
+      durationMinutes: null,
+      note: '',
+      exercises: [
+        {
+          exerciseId: 'demo-b-3',
+          code: '3',
+          name: 'Ściąganie drążka wyciągu górnego',
+          sets: [
+            { weight: 52.5, multiplier: 1, barWeight: 0, totalWeight: 52.5, reps: '10', done: false },
+          ],
+          note: 'pauza na dole',
+        },
+      ],
+    },
+  ];
+}
 
 describe('shared workout-core', () => {
   it('computes and formats barbell and pair weights cleanly', () => {
@@ -114,37 +174,176 @@ describe('shared workout-core', () => {
     expect(third.history[0].exercises[0].sets[0].weight).toBe(32.5);
   });
 
-  it('supports full backup and plan-only JSON import (schemaVersion 2)', () => {
+  it('round-trips full backup JSON with rich non-empty history, Polish text, and all weight modes', () => {
     const plan = cloneDefaultPlan();
-    const exported = buildExportPayload({
+    plan.warmupNote = 'Wiosła 6 min — rozgrzewka barków';
+    const history = makeRichHistory();
+    const settings: AppSettings = {
+      theme: 'light',
+      weightStep: 1.25,
+      autoStartTimer: false,
+      soundEnabled: false,
+      viewMode: 'log',
+    };
+
+    const exported = buildExportPayload({ plan, history, settings });
+    expect(exported.payload.app).toBe('ciezary');
+    expect(exported.payload.schemaVersion).toBe(2);
+    expect(exported.filename).toMatch(/^ciezary-kopia-\d{4}-\d{2}-\d{2}\.json$/);
+
+    const imported = parseAndValidateImportJson(exported.json);
+    expect(imported.mode).toBe('full');
+    expect(imported.plan).toEqual(plan);
+    expect(imported.history).toEqual(history);
+    expect(imported.settings).toEqual(settings);
+  });
+
+  it('supports { plan, history } without settings, wrapped { plan }, and bare { workouts }', () => {
+    const plan = cloneDefaultPlan();
+    const history = makeRichHistory();
+    const fallbackSettings: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      theme: 'light',
+      soundEnabled: false,
+    };
+
+    const withoutSettings = parseAndValidateImportJson(
+      JSON.stringify({ app: 'ciezary', schemaVersion: 2, plan, history }),
+      { settings: fallbackSettings }
+    );
+    expect(withoutSettings.mode).toBe('full');
+    expect(withoutSettings.history).toEqual(history);
+    expect(withoutSettings.settings).toEqual(fallbackSettings);
+
+    const wrappedPlanOnly = parseAndValidateImportJson(JSON.stringify({ plan }), {
+      history,
+      settings: fallbackSettings,
+    });
+    expect(wrappedPlanOnly.mode).toBe('plan-only');
+    expect(wrappedPlanOnly.plan).toEqual(plan);
+    expect(wrappedPlanOnly.history).toEqual(history);
+    expect(wrappedPlanOnly.settings).toEqual(fallbackSettings);
+
+    const barePlanOnly = parseAndValidateImportJson(JSON.stringify(plan), {
+      history,
+      settings: fallbackSettings,
+    });
+    expect(barePlanOnly.mode).toBe('plan-only');
+    expect(barePlanOnly.history).toEqual(history);
+    expect(barePlanOnly.settings).toEqual(fallbackSettings);
+  });
+
+  it('normalizes invalid settings values during import', () => {
+    const plan = cloneDefaultPlan();
+    const json = JSON.stringify({
       plan,
       history: [],
-      settings: { ...DEFAULT_SETTINGS, theme: 'light', weightStep: 5 },
+      settings: {
+        theme: 'neon-pink',
+        viewMode: 'compact',
+        weightStep: -5,
+        autoStartTimer: 'yes',
+        soundEnabled: 0,
+      },
     });
-    expect(exported.payload.schemaVersion).toBe(2);
+    const imported = parseAndValidateImportJson(json);
+    expect(imported.settings).toEqual(DEFAULT_SETTINGS);
 
-    const full = parseAndValidateImportJson(exported.json);
-    expect(full.mode).toBe('full');
-    expect(full.settings.theme).toBe('light');
-    expect(full.settings.weightStep).toBe(5);
+    const hugeStep = parseAndValidateImportJson(
+      JSON.stringify({ plan, history: [], settings: { weightStep: 999 } })
+    );
+    expect(hugeStep.settings.weightStep).toBe(DEFAULT_SETTINGS.weightStep);
+  });
 
-    const planOnly = parseAndValidateImportJson(JSON.stringify(plan), {
+  it('rejects malformed JSON, non-object roots, invalid plans, and oversized files', () => {
+    const plan = cloneDefaultPlan();
+    expect(() => parseAndValidateImportJson('{broken')).toThrow(
+      'Plik nie jest poprawnym formatem JSON.'
+    );
+    for (const raw of ['null', '123', '"text"', '[]']) {
+      expect(() => parseAndValidateImportJson(raw)).toThrow(
+        'Nieprawidłowa struktura pliku JSON.'
+      );
+    }
+    for (const bad of [
+      {},
+      { workouts: [] },
+      { plan: { workouts: [] } },
+      { workouts: [{ id: '', exercises: [] }] },
+      { workouts: [{ id: 'A' }] },
+      { plan: { workouts: [{ id: 'A', exercises: 'not-array' }] } },
+    ]) {
+      expect(() => parseAndValidateImportJson(JSON.stringify(bad))).toThrow(
+        'Brak poprawnego planu treningowego w pliku JSON.'
+      );
+    }
+
+    const oversized = 'x'.repeat(MAX_IMPORT_FILE_BYTES + 1);
+    expect(() => parseAndValidateImportJson(oversized)).toThrow(
+      'Plik jest zbyt duży (maks. 5 MB).'
+    );
+
+    const mixedHistory = parseAndValidateImportJson(
+      JSON.stringify({
+        plan,
+        history: [
+          null,
+          'bad',
+          [],
+          { id: '', exercises: [] },
+          {
+            id: 'ses-valid',
+            workoutId: 'A',
+            workoutName: 'Trening A',
+            date: '2026-12-20T10:00:00.000Z',
+            durationMinutes: 'invalid',
+            exercises: [
+              null,
+              { exerciseId: 'no-sets' },
+              {
+                exerciseId: 'demo-a-4',
+                code: '4',
+                name: 'Wiosłowanie',
+                sets: [{ weight: 20, multiplier: 1, barWeight: 0, totalWeight: 20, reps: '10', done: true }],
+              },
+            ],
+          },
+        ],
+      })
+    );
+    expect(mixedHistory.history).toHaveLength(1);
+    expect(mixedHistory.history[0].durationMinutes).toBeNull();
+    expect(mixedHistory.history[0].exercises).toHaveLength(1);
+    expect(mixedHistory.history[0].exercises[0].note).toBe('');
+  });
+
+  it('handles legacy/minimal history sets with string weights and missing totalWeight', () => {
+    const plan = cloneDefaultPlan();
+    const legacyJson = JSON.stringify({
+      plan,
       history: [
         {
-          id: 'ses-1',
+          id: 'ses-legacy',
           workoutId: 'A',
           workoutName: 'Trening A',
-          date: '2026-12-20T12:00:00.000Z',
-          durationMinutes: 45,
-          note: '',
-          exercises: [],
+          date: '2026-11-01T12:00:00.000Z',
+          exercises: [
+            {
+              exerciseId: 'demo-a-5a',
+              code: '5A',
+              name: 'Uginanie ramion',
+              sets: [{ weight: '12,5', multiplier: 2, reps: '10', done: true }],
+            },
+          ],
         },
       ],
-      settings: { ...DEFAULT_SETTINGS, soundEnabled: false },
     });
-    expect(planOnly.mode).toBe('plan-only');
-    expect(planOnly.history).toHaveLength(1);
-    expect(planOnly.settings.soundEnabled).toBe(false);
+    const imported = parseAndValidateImportJson(legacyJson);
+    const last = getLastExerciseLog(imported.history, 'demo-a-5a');
+    expect(last).not.toBeNull();
+    expect(getSetTotalWeight(last?.sets[0])).toBe(25);
+    expect(formatSetWeight(last?.sets[0], { includeTotal: true })).toBe('2×12,5 kg (25 kg)');
+    expect(getExerciseHistory(imported.history, 'demo-a-5a')).toHaveLength(1);
   });
 
   it('sanitizes external URLs and rejects javascript/data schemes', () => {

@@ -5,6 +5,7 @@ import {
   createEmptyPlan,
   isValidPlan,
   normalizeSettings,
+  sanitizeImportedHistory,
   type AppSettings,
   type AppStateData,
   type ImportResult,
@@ -337,6 +338,13 @@ export function createCiezaryStore(
             JSON.stringify(result.plan)
           );
 
+          drafts = {};
+          await driver.runAsync(
+            UPSERT_META_SQL,
+            META_KEYS.drafts,
+            JSON.stringify({})
+          );
+
           if (result.mode === 'full') {
             settings = normalizeSettings(result.settings);
             await driver.runAsync(
@@ -345,25 +353,18 @@ export function createCiezaryStore(
               JSON.stringify(settings)
             );
             await driver.runAsync('DELETE FROM workout_history');
-            for (const session of result.history) {
-              if (!session || typeof session !== 'object' || !session.id) continue;
+            const cleanHistory = sanitizeImportedHistory(result.history as unknown[]);
+            for (const session of cleanHistory) {
               await driver.runAsync(
                 UPSERT_SESSION_SQL,
                 session.id,
-                session.workoutId || '',
-                session.date || '',
+                session.workoutId,
+                session.date,
                 JSON.stringify(session)
               );
             }
-            drafts = {};
-            await driver.runAsync(
-              UPSERT_META_SQL,
-              META_KEYS.drafts,
-              JSON.stringify({})
-            );
             history = await readAllHistory(driver);
           } else {
-            drafts = await readDrafts(driver);
             const existingSettings = await readMetaValue<Partial<AppSettings>>(
               driver,
               META_KEYS.settings,

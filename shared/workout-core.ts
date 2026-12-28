@@ -143,9 +143,64 @@ export function hasSetContent(set?: Partial<SetRecord> | null): boolean {
 }
 
 export function isValidPlan(plan: unknown): plan is TrainingPlan {
-  if (!plan || typeof plan !== 'object') return false;
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return false;
   const p = plan as { workouts?: unknown };
-  return Array.isArray(p.workouts) && p.workouts.length > 0;
+  if (!Array.isArray(p.workouts) || p.workouts.length === 0) return false;
+  return p.workouts.every((w) => {
+    if (!w || typeof w !== 'object' || Array.isArray(w)) return false;
+    const workout = w as { id?: unknown; exercises?: unknown };
+    return (
+      typeof workout.id === 'string' &&
+      workout.id.trim().length > 0 &&
+      Array.isArray(workout.exercises)
+    );
+  });
+}
+
+export function sanitizeImportedHistory(rawHistory: unknown[]): WorkoutSession[] {
+  const sanitized: WorkoutSession[] = [];
+  for (const item of rawHistory) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const s = item as Record<string, unknown>;
+    if (typeof s.id !== 'string' || s.id.trim().length === 0) continue;
+
+    const rawExercises = Array.isArray(s.exercises) ? s.exercises : [];
+    const exercises = rawExercises
+      .filter(
+        (ex): ex is Record<string, unknown> =>
+          Boolean(ex) &&
+          typeof ex === 'object' &&
+          !Array.isArray(ex) &&
+          Array.isArray((ex as Record<string, unknown>).sets)
+      )
+      .map((ex) => ({
+        exerciseId: typeof ex.exerciseId === 'string' ? ex.exerciseId : '',
+        code: typeof ex.code === 'string' ? ex.code : '',
+        name: typeof ex.name === 'string' ? ex.name : '',
+        sets: ex.sets as SetRecord[],
+        note: typeof ex.note === 'string' ? ex.note : '',
+      }));
+
+    const durationRaw =
+      typeof s.durationMinutes === 'number' && Number.isFinite(s.durationMinutes)
+        ? s.durationMinutes
+        : null;
+
+    const session: WorkoutSession = {
+      id: s.id,
+      workoutId: typeof s.workoutId === 'string' ? s.workoutId : '',
+      workoutName: typeof s.workoutName === 'string' ? s.workoutName : '',
+      date: typeof s.date === 'string' ? s.date : '',
+      durationMinutes: durationRaw,
+      note: typeof s.note === 'string' ? s.note : '',
+      exercises,
+    };
+    if (s.quickMode === true) {
+      session.quickMode = true;
+    }
+    sanitized.push(session);
+  }
+  return sanitized;
 }
 
 export function normalizeWorkoutId(
@@ -217,7 +272,7 @@ export function parseAndValidateImportJson(
   } catch {
     throw new Error('Plik nie jest poprawnym formatem JSON.');
   }
-  if (!data || typeof data !== 'object') {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
     throw new Error('Nieprawidłowa struktura pliku JSON.');
   }
 
@@ -243,7 +298,7 @@ export function parseAndValidateImportJson(
       ? normalizeSettings(fallback.settings)
       : { ...DEFAULT_SETTINGS };
     const nextSettings =
-      record.settings && typeof record.settings === 'object'
+      record.settings && typeof record.settings === 'object' && !Array.isArray(record.settings)
         ? normalizeSettings({
             ...baseSettings,
             ...(record.settings as Partial<AppSettings>),
@@ -251,7 +306,7 @@ export function parseAndValidateImportJson(
         : baseSettings;
     return {
       plan: candidatePlan,
-      history: record.history as WorkoutSession[],
+      history: sanitizeImportedHistory(record.history as unknown[]),
       settings: nextSettings,
       mode: 'full',
     };
