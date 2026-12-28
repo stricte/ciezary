@@ -1,4 +1,4 @@
-const CACHE_NAME = "ciezary-shell-v15";
+const CACHE_NAME = "ciezary-shell-v16";
 
 const PRECACHE_URLS = [
   "/",

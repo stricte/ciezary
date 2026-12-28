@@ -418,7 +418,7 @@ a {
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--accent);
+  color: var(--text-secondary);
 }
 
 .section-rir {
