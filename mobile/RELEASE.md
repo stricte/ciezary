@@ -60,7 +60,12 @@ keytool -genkeypair -v -storetype PKCS12 `
 ### Grafiki w `mobile/store-assets/`
 - Ikona sklepu (`512×512 PNG`): `mobile/store-assets/play-icon-512.png`
 - Baner główny (`1024×500 PNG`): `mobile/store-assets/feature-graphic-1024x500.png`
-- Zrzuty ekranu: wykonaj 4–6 zrzutów na własnym telefonie (widok **Ściąga**, karta szczegółów ćwiczenia z edycją ciężaru i gryfu, **Historia / Postęp**, **Plan / Ustawienia**, tryb **Dziennik**).
+- Zrzuty ekranu (`1080×1920 PNG`, 9:16): `mobile/store-assets/screenshots/`:
+  - `01-sciaga.png` — widok **Ściąga** (Trening A z ostatnimi ciężarami i obwodem)
+  - `02-szczegoly-ciezar.png` — szczegóły ćwiczenia i szybka edycja ciężaru/gryfu
+  - `03-dziennik-minutnik.png` — tryb **Dziennik** z odhaczonymi seriami i minutnikiem przerw
+  - `04-historia-postep.png` — zakładka **Historia → Postęp**
+  - `05-plan.png` — edytor **Plan**
 
 ### Teksty na kartę w sklepie (język: polski)
 
